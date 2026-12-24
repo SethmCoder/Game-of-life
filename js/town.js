@@ -1,30 +1,31 @@
 (function (root) {
   const TILE = 32;
-  const COLS = 78;
-  const ROWS = 52;
+  const COLS = 132;
+  const ROWS = 88;
 
   const BUILDINGS = [
-    { id: "elementary", name: "Maple Elementary", x: 4, y: 3, w: 12, h: 7, kind: "school", wall: "#f4e1b5", roof: "#c4533a", trim: "#7a3324" },
-    { id: "highschool", name: "Maple High", x: 20, y: 3, w: 12, h: 7, kind: "school", wall: "#efe6d2", roof: "#3d6d8c", trim: "#24485c" },
-    { id: "housing", name: "Housing Office", x: 43, y: 4, w: 10, h: 6, kind: "civic", wall: "#f7efe2", roof: "#6b4c7a", trim: "#3f2c49" },
-    { id: "bank", name: "Maple Bank", x: 56, y: 4, w: 9, h: 6, kind: "civic", wall: "#f8f4ea", roof: "#2f6b4f", trim: "#1e4634" },
-    { id: "broker", name: "Maple Brokerage", x: 67, y: 4, w: 8, h: 6, kind: "civic", wall: "#e7eef6", roof: "#1f4e79", trim: "#163652" },
-    { id: "family", name: "Family House", x: 4, y: 14, w: 8, h: 6, kind: "home", wall: "#f3d2a8", roof: "#b5523a", trim: "#6a341f" },
-    { id: "cottage", name: "Garden Cottage", x: 16, y: 14, w: 8, h: 6, kind: "home", wall: "#f7e2c4", roof: "#c9843a", trim: "#6a4520", sale: "rent" },
-    { id: "oak", name: "Oak House", x: 27, y: 14, w: 8, h: 6, kind: "home", wall: "#f6ead4", roof: "#3e6b4f", trim: "#1e4634", sale: "sale" },
-    { id: "hall", name: "Town Hall", x: 43, y: 14, w: 9, h: 6, kind: "civic", wall: "#f4ead7", roof: "#7a5a3a", trim: "#4a3422" },
-    { id: "jobs", name: "Job Board", x: 56, y: 14, w: 8, h: 6, kind: "civic", wall: "#fff4dc", roof: "#c47a2c", trim: "#7a4b12" },
-    { id: "market", name: "Corner Market", x: 4, y: 28, w: 9, h: 6, kind: "shop", wall: "#fde8e4", roof: "#b23b3b", trim: "#6e2222" },
-    { id: "cafe", name: "Sunny Cafe", x: 16, y: 28, w: 8, h: 6, kind: "shop", wall: "#fff1d2", roof: "#d08a2f", trim: "#7a4b12" },
-    { id: "office", name: "Town Office", x: 27, y: 28, w: 8, h: 6, kind: "civic", wall: "#e7efe4", roof: "#3f5c4a", trim: "#24382c" },
-    { id: "clinic", name: "Health Desk", x: 43, y: 28, w: 8, h: 6, kind: "civic", wall: "#fff6ea", roof: "#c45c26", trim: "#8a3d18" },
-    { id: "transit", name: "Transit Stop", x: 55, y: 28, w: 10, h: 6, kind: "shop", wall: "#e6eaee", roof: "#4a5560", trim: "#2b333a" },
-    { id: "lotdev", name: "Builder Yard", x: 6, y: 42, w: 11, h: 6, kind: "yard", wall: "#efe0c4", roof: "#8a6232", trim: "#5a3d1c" },
-    { id: "built", name: "Empty Lot", x: 22, y: 42, w: 10, h: 6, kind: "lot", wall: "#d7c4a4", roof: "#8d5a3b", trim: "#5c3824" },
+    { id: "elementary", name: "Maple Elementary", x: 4, y: 4, w: 12, h: 7, kind: "school", door: "south", wall: "#f4e1b5", roof: "#c4533a", trim: "#7a3324" },
+    { id: "highschool", name: "Maple High", x: 22, y: 4, w: 12, h: 7, kind: "school", door: "south", wall: "#efe6d2", roof: "#3d6d8c", trim: "#24485c" },
+    { id: "housing", name: "Housing Office", x: 62, y: 5, w: 10, h: 6, kind: "civic", door: "south", wall: "#f7efe2", roof: "#6b4c7a", trim: "#3f2c49" },
+    { id: "bank", name: "Maple Bank", x: 78, y: 5, w: 9, h: 6, kind: "civic", door: "south", wall: "#f8f4ea", roof: "#2f6b4f", trim: "#1e4634" },
+    { id: "broker", name: "Maple Brokerage", x: 108, y: 5, w: 8, h: 6, kind: "civic", door: "south", wall: "#e7eef6", roof: "#1f4e79", trim: "#163652" },
+    { id: "hall", name: "Town Hall", x: 62, y: 26, w: 9, h: 6, kind: "civic", door: "south", wall: "#f4ead7", roof: "#7a5a3a", trim: "#4a3422" },
+    { id: "jobs", name: "Job Board", x: 78, y: 26, w: 8, h: 6, kind: "civic", door: "south", wall: "#fff4dc", roof: "#c47a2c", trim: "#7a4b12" },
+    { id: "travel", name: "Travel Desk", x: 87, y: 26, w: 8, h: 6, kind: "shop", door: "south", wall: "#e8f0ea", roof: "#2f6b4f", trim: "#1e4634" },
+    { id: "transit", name: "Transit Stop", x: 108, y: 26, w: 10, h: 6, kind: "shop", door: "south", wall: "#e6eaee", roof: "#4a5560", trim: "#2b333a" },
+    { id: "family", name: "Family House", x: 6, y: 48, w: 8, h: 6, kind: "home", door: "north", wall: "#f3d2a8", roof: "#b5523a", trim: "#6a341f" },
+    { id: "cottage", name: "Garden Cottage", x: 22, y: 48, w: 8, h: 6, kind: "home", door: "north", wall: "#f7e2c4", roof: "#c9843a", trim: "#6a4520", sale: "rent" },
+    { id: "oak", name: "Oak House", x: 38, y: 48, w: 8, h: 6, kind: "home", door: "north", wall: "#f6ead4", roof: "#3e6b4f", trim: "#1e4634", sale: "sale" },
+    { id: "clinic", name: "Health Desk", x: 62, y: 48, w: 8, h: 6, kind: "civic", door: "north", wall: "#fff6ea", roof: "#c45c26", trim: "#8a3d18" },
+    { id: "market", name: "Corner Market", x: 76, y: 48, w: 9, h: 6, kind: "shop", door: "north", wall: "#fde8e4", roof: "#b23b3b", trim: "#6e2222" },
+    { id: "cafe", name: "Sunny Cafe", x: 104, y: 48, w: 8, h: 6, kind: "shop", door: "north", wall: "#fff1d2", roof: "#d08a2f", trim: "#7a4b12" },
+    { id: "office", name: "Town Office", x: 118, y: 48, w: 8, h: 6, kind: "civic", door: "north", wall: "#e7efe4", roof: "#3f5c4a", trim: "#24382c" },
+    { id: "lotdev", name: "Builder Yard", x: 8, y: 74, w: 11, h: 6, kind: "yard", door: "north", wall: "#efe0c4", roof: "#8a6232", trim: "#5a3d1c" },
+    { id: "built", name: "Empty Lot", x: 26, y: 74, w: 10, h: 6, kind: "lot", door: "north", wall: "#d7c4a4", roof: "#8d5a3b", trim: "#5c3824" },
   ];
 
   function doorOf(b) {
-    const south = b.y < 22 || b.y >= 40;
+    const south = b.door !== "north";
     return {
       x: (b.x + b.w / 2) * TILE,
       y: south ? (b.y + b.h) * TILE + 12 : b.y * TILE - 10,
@@ -195,7 +196,7 @@
     const y = b.y * TILE;
     const w = b.w * TILE;
     const h = b.h * TILE;
-    const south = b.y < 22 || b.y >= 40;
+    const south = b.door !== "north";
     const wallTop = y + (b.kind === "home" ? 46 : 40);
     const doorX = x + w / 2;
     const doorY = south ? y + h - 34 : wallTop + 8;
@@ -465,44 +466,64 @@
     }
 
     ctx.fillStyle = "#d9cbb4";
-    ctx.fillRect(0, 20 * TILE, COLS * TILE, 6 * TILE);
-    ctx.fillRect(0, 36 * TILE, COLS * TILE, 5 * TILE);
-    ctx.fillRect(35 * TILE, 0, 6 * TILE, ROWS * TILE);
+    ctx.fillRect(0, 18 * TILE, COLS * TILE, 6 * TILE);
+    ctx.fillRect(0, 38 * TILE, COLS * TILE, 6 * TILE);
+    ctx.fillRect(0, 60 * TILE, COLS * TILE, 6 * TILE);
+    ctx.fillRect(52 * TILE, 0, 6 * TILE, ROWS * TILE);
+    ctx.fillRect(96 * TILE, 0, 6 * TILE, ROWS * TILE);
     ctx.fillStyle = "#c4b39a";
     for (let x = 0; x < COLS * TILE; x += 16) {
-      ctx.fillRect(x, 20 * TILE + 6, 12, 8);
-      ctx.fillRect(x + 8, 25 * TILE, 12, 8);
-      ctx.fillRect(x, 36 * TILE + 6, 12, 8);
-      ctx.fillRect(x + 8, 40 * TILE - 16, 12, 8);
+      ctx.fillRect(x, 18 * TILE + 6, 12, 8);
+      ctx.fillRect(x + 8, 23 * TILE, 12, 8);
+      ctx.fillRect(x, 38 * TILE + 6, 12, 8);
+      ctx.fillRect(x + 8, 43 * TILE, 12, 8);
+      ctx.fillRect(x, 60 * TILE + 6, 12, 8);
+      ctx.fillRect(x + 8, 65 * TILE, 12, 8);
     }
-    ctx.fillStyle = "#d9cbb4";
-    ctx.fillRect(0, 26 * TILE, COLS * TILE, 2 * TILE);
     ctx.fillStyle = "#b7a48c";
-    ctx.fillRect(0, 21.7 * TILE, COLS * TILE, 4);
-    ctx.fillRect(0, 36.15 * TILE, COLS * TILE, 4);
+    ctx.fillRect(0, 19.7 * TILE, COLS * TILE, 4);
+    ctx.fillRect(0, 38.15 * TILE, COLS * TILE, 4);
+    ctx.fillRect(0, 61.7 * TILE, COLS * TILE, 4);
+    ctx.fillRect(0, 60.15 * TILE, COLS * TILE, 4);
 
     ctx.fillStyle = "#4e545c";
-    ctx.fillRect(0, 22 * TILE, COLS * TILE, 2 * TILE);
-    ctx.fillRect(0, 38 * TILE, COLS * TILE, TILE);
-    ctx.fillRect(37 * TILE, 0, 2 * TILE, ROWS * TILE);
+    ctx.fillRect(0, 20 * TILE, COLS * TILE, 2 * TILE);
+    ctx.fillRect(0, 40 * TILE, COLS * TILE, 2 * TILE);
+    ctx.fillRect(0, 62 * TILE, COLS * TILE, 2 * TILE);
+    ctx.fillRect(54 * TILE, 0, 2 * TILE, ROWS * TILE);
+    ctx.fillRect(98 * TILE, 0, 2 * TILE, ROWS * TILE);
     ctx.fillStyle = "rgba(255,255,255,0.05)";
-    for (let x = 0; x < COLS * TILE; x += 28) ctx.fillRect(x, 22.4 * TILE, 16, 3);
+    for (let x = 0; x < COLS * TILE; x += 28) {
+      ctx.fillRect(x, 20.4 * TILE, 16, 3);
+      ctx.fillRect(x, 40.4 * TILE, 16, 3);
+      ctx.fillRect(x, 62.4 * TILE, 16, 3);
+    }
 
     ctx.strokeStyle = "#f0e2a0";
     ctx.setLineDash([16, 14]);
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(0, 23 * TILE);
-    ctx.lineTo(COLS * TILE, 23 * TILE);
-    ctx.moveTo(38 * TILE, 0);
-    ctx.lineTo(38 * TILE, ROWS * TILE);
+    ctx.moveTo(0, 21 * TILE);
+    ctx.lineTo(COLS * TILE, 21 * TILE);
+    ctx.moveTo(0, 41 * TILE);
+    ctx.lineTo(COLS * TILE, 41 * TILE);
+    ctx.moveTo(0, 63 * TILE);
+    ctx.lineTo(COLS * TILE, 63 * TILE);
+    ctx.moveTo(55 * TILE, 0);
+    ctx.lineTo(55 * TILE, ROWS * TILE);
+    ctx.moveTo(99 * TILE, 0);
+    ctx.lineTo(99 * TILE, ROWS * TILE);
     ctx.stroke();
     ctx.setLineDash([]);
 
     ctx.fillStyle = "#efe6d2";
     for (let i = 0; i < 6; i++) {
-      ctx.fillRect(36.2 * TILE, 21.2 * TILE + i * 8, 28, 4);
-      ctx.fillRect(36.2 * TILE, 37.2 * TILE + i * 7, 28, 4);
+      ctx.fillRect(53.2 * TILE, 19.2 * TILE + i * 8, 28, 4);
+      ctx.fillRect(97.2 * TILE, 19.2 * TILE + i * 8, 28, 4);
+      ctx.fillRect(53.2 * TILE, 39.2 * TILE + i * 8, 28, 4);
+      ctx.fillRect(97.2 * TILE, 39.2 * TILE + i * 8, 28, 4);
+      ctx.fillRect(53.2 * TILE, 61.2 * TILE + i * 8, 28, 4);
+      ctx.fillRect(97.2 * TILE, 61.2 * TILE + i * 8, 28, 4);
     }
   }
 
@@ -514,69 +535,70 @@
 
     ctx.fillStyle = "#d7c7a4";
     ctx.beginPath();
-    ctx.ellipse(58 * TILE, 46 * TILE, 140, 68, 0, 0, Math.PI * 2);
+    ctx.ellipse(92 * TILE, 76 * TILE, 150, 70, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = "#4f93b5";
     ctx.beginPath();
-    ctx.ellipse(58 * TILE, 46 * TILE, 128, 58, 0, 0, Math.PI * 2);
+    ctx.ellipse(92 * TILE, 76 * TILE, 136, 60, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = "#7eb7d2";
     ctx.beginPath();
-    ctx.ellipse(56 * TILE, 45.3 * TILE, 46, 18, 0, 0, Math.PI * 2);
+    ctx.ellipse(90 * TILE, 75.3 * TILE, 48, 18, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = "#6f8f45";
-    ctx.fillRect(54 * TILE, 44.2 * TILE, 4, 16);
-    ctx.fillRect(61 * TILE, 47 * TILE, 4, 14);
+    ctx.fillRect(88 * TILE, 74.2 * TILE, 4, 16);
+    ctx.fillRect(96 * TILE, 77 * TILE, 4, 14);
 
     const trees = [
-      [13, 11, 1.15, false], [18, 11, 1, true], [33, 12, 1.2, false], [35, 11, 0.9, true],
-      [42, 12, 1.05, false], [52, 11, 1.15, true], [64, 12, 1.1, false], [73, 11, 1, true],
-      [2, 12, 1.1, false], [12, 26, 1, true], [24, 26, 1.15, false], [34, 27, 1, false],
-      [41, 26, 1.1, true], [50, 27, 1, false], [68, 26, 1.2, false], [74, 20, 1.05, true],
-      [14, 35, 1, false], [33, 35, 1.15, true], [48, 35, 1, false], [70, 35, 1.1, true],
-      [18, 40, 1.2, false], [36, 44, 1, true], [48, 44, 1.15, false], [70, 46, 1, true],
-      [4, 36, 0.95, false], [72, 8, 1, false],
+      [18, 13, 1.15, false], [36, 13, 1, true], [48, 12, 1.2, false], [70, 13, 0.9, true],
+      [90, 13, 1.05, false], [120, 13, 1.15, true], [2, 14, 1.1, false], [18, 34, 1, true],
+      [36, 34, 1.15, false], [48, 35, 1, false], [70, 34, 1.1, true], [88, 35, 1, false],
+      [120, 34, 1.2, false], [18, 56, 1, false], [36, 56, 1.15, true], [48, 57, 1, false],
+      [70, 56, 1.1, true], [88, 57, 1, false], [120, 56, 1.05, true], [42, 70, 1.2, false],
+      [58, 72, 1, true], [74, 74, 1.15, false], [118, 76, 1, true], [4, 70, 0.95, false],
+      [124, 14, 1, false], [48, 8, 1.05, true],
     ];
     trees.forEach(([x, y, s, pine]) => drawTree(ctx, x * TILE, y * TILE, s, pine));
     ctx.fillStyle = "#c9843a";
-    ctx.fillRect(17 * TILE, 11.2 * TILE, 4, 28);
-    ctx.fillRect(18.4 * TILE, 11.2 * TILE, 4, 28);
+    ctx.fillRect(17 * TILE, 13.2 * TILE, 4, 28);
+    ctx.fillRect(18.4 * TILE, 13.2 * TILE, 4, 28);
     ctx.fillStyle = "#5c3b22";
-    ctx.fillRect(16.7 * TILE, 11.1 * TILE, 64, 4);
+    ctx.fillRect(16.7 * TILE, 13.1 * TILE, 64, 4);
     ctx.strokeStyle = "#efe6d2";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(17.2 * TILE, 11.3 * TILE);
-    ctx.lineTo(17.2 * TILE, 12.1 * TILE);
-    ctx.moveTo(18.5 * TILE, 11.3 * TILE);
-    ctx.lineTo(18.5 * TILE, 12.1 * TILE);
+    ctx.moveTo(17.2 * TILE, 13.3 * TILE);
+    ctx.lineTo(17.2 * TILE, 14.1 * TILE);
+    ctx.moveTo(18.5 * TILE, 13.3 * TILE);
+    ctx.lineTo(18.5 * TILE, 14.1 * TILE);
     ctx.stroke();
     ctx.fillStyle = "#3d6d8c";
-    ctx.fillRect(17.05 * TILE, 12.1 * TILE, 10, 4);
-    ctx.fillRect(18.35 * TILE, 12.1 * TILE, 10, 4);
-    [[10, 12], [22, 21], [31, 21], [45, 21], [60, 21], [8, 27], [20, 27], [40, 27], [53, 27], [30, 41], [44, 41]].forEach(([x, y]) => {
+    ctx.fillRect(17.05 * TILE, 14.1 * TILE, 10, 4);
+    ctx.fillRect(18.35 * TILE, 14.1 * TILE, 10, 4);
+    [[16, 16], [38, 16], [70, 17], [90, 17], [16, 36], [38, 36], [70, 36], [120, 36], [16, 46], [48, 46], [70, 46], [120, 46], [42, 68], [60, 68]].forEach(([x, y]) => {
       drawBush(ctx, x * TILE, y * TILE);
     });
 
-    [6, 18, 30, 46, 58, 70].forEach((tx) => {
-      drawLamp(ctx, tx * TILE, 21.4 * TILE);
-      drawLamp(ctx, tx * TILE + 10, 37.2 * TILE);
+    [8, 24, 40, 66, 82, 110, 124].forEach((tx) => {
+      drawLamp(ctx, tx * TILE, 19.4 * TILE);
+      drawLamp(ctx, tx * TILE + 10, 39.2 * TILE);
+      drawLamp(ctx, tx * TILE, 61.4 * TILE);
     });
-    drawBench(ctx, 34 * TILE, 21.2 * TILE);
-    drawBench(ctx, 42 * TILE, 36.4 * TILE);
+    drawBench(ctx, 50 * TILE, 19.2 * TILE);
+    drawBench(ctx, 58 * TILE, 38.4 * TILE);
 
     ctx.fillStyle = "#efe2c4";
     ctx.beginPath();
-    ctx.arc(38 * TILE, 23 * TILE, 26, 0, Math.PI * 2);
+    ctx.arc(55 * TILE, 41 * TILE, 26, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = "#cbb892";
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.fillStyle = "#6fbf78";
     ctx.beginPath();
-    ctx.arc(38 * TILE, 23 * TILE, 8, 0, Math.PI * 2);
+    ctx.arc(55 * TILE, 41 * TILE, 8, 0, Math.PI * 2);
     ctx.fill();
-    signBoard(ctx, "Town Square", 38 * TILE, 23 * TILE + 16, "#2f6b4f");
+    signBoard(ctx, "Town Square", 55 * TILE, 41 * TILE + 16, "#2f6b4f");
 
     BUILDINGS.forEach((b) => drawBuilding(ctx, b, state));
     drawPlayer(ctx, player, state);
@@ -600,9 +622,11 @@
     ctx.strokeStyle = "#e4d3b8";
     ctx.strokeRect(x, y, w, h);
     ctx.fillStyle = "#8d939c";
-    ctx.fillRect(x, y + (22 / ROWS) * h, w, 3);
-    ctx.fillRect(x, y + (38 / ROWS) * h, w, 2);
-    ctx.fillRect(x + (37 / COLS) * w, y, 3, h);
+    ctx.fillRect(x, y + (20 / ROWS) * h, w, 3);
+    ctx.fillRect(x, y + (40 / ROWS) * h, w, 3);
+    ctx.fillRect(x, y + (62 / ROWS) * h, w, 2);
+    ctx.fillRect(x + (54 / COLS) * w, y, 3, h);
+    ctx.fillRect(x + (98 / COLS) * w, y, 3, h);
     BUILDINGS.forEach((b) => {
       ctx.fillStyle = b.kind === "school" ? "#3d6d8c" : b.kind === "home" ? "#c47a2c" : b.id === "broker" ? "#1f4e79" : "#2f6b4f";
       ctx.fillRect(x + (b.x / COLS) * w, y + (b.y / ROWS) * h, Math.max(5, (b.w / COLS) * w), Math.max(4, (b.h / ROWS) * h));

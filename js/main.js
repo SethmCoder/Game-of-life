@@ -4,6 +4,7 @@
   const UI = window.MapleUI;
   const Data = window.MapleData;
   const Quotes = window.MapleQuotes;
+  const Guide = window.MapleGuide;
   const SAVE_KEY = "maple-street-life-v2";
 
   const titleScreen = document.getElementById("title-screen");
@@ -22,6 +23,7 @@
   let openPlace = null;
   let toastTimer = 0;
   let quoteState = { loading: false, ok: false, quotes: {}, error: "" };
+  let guideHold = false;
 
   function save() {
     if (!state) return;
@@ -55,6 +57,89 @@
     document.getElementById("hud-debt").textContent = Sim.money(Sim.debtOf(state));
     document.getElementById("hud-costs").textContent = Sim.money(Sim.monthlyCosts(state).total);
     document.getElementById("hud-age").textContent = String(state.age);
+    document.getElementById("hud-energy").textContent = String(Math.round(state.energy == null ? 100 : state.energy));
+    const ride = Sim.travelOf(state.transit || "walk");
+    document.getElementById("hud-travel").textContent = ride.name;
+    const trip = Sim.tripSummary(state);
+    document.getElementById("hud-trip").textContent = trip.minutes + " min · " + trip.energy + " energy";
+  }
+
+  function refreshGuide() {
+    if (!state || !Guide) return;
+    const decision = Guide.nextDecision(state, quoteState.quotes);
+    document.getElementById("guide-kicker").textContent = state.stage + " · age " + state.age;
+    document.getElementById("guide-title").textContent = decision.title;
+    document.getElementById("guide-why").textContent = decision.why;
+    document.getElementById("guide-place").textContent = "This happens at " + decision.place + ". Choose here, or walk there in town.";
+    const box = document.getElementById("guide-choices");
+    box.innerHTML = "";
+    document.getElementById("guide-result").hidden = true;
+    decision.choices.forEach((choice) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "choice";
+      btn.dataset.testid = "guide-" + choice.id;
+      btn.innerHTML = "<strong></strong><small></small>";
+      btn.querySelector("strong").textContent = choice.label;
+      btn.querySelector("small").textContent = choice.detail;
+      btn.addEventListener("click", () => chooseGuide(decision, choice));
+      box.appendChild(btn);
+    });
+    if (decision.id === "invest" && !quoteState.loading && !quoteState.ok && !quoteState.fetched) {
+      quoteState.fetched = true;
+      refreshQuotes();
+    }
+  }
+
+  function showGuideResult(report) {
+    guideHold = true;
+    document.getElementById("guide-choices").innerHTML = "";
+    const box = document.getElementById("guide-result");
+    box.hidden = false;
+    document.getElementById("guide-result-title").textContent = report.title + ". " + report.message;
+    document.getElementById("guide-result-money").textContent = report.money;
+    document.getElementById("guide-result-time").textContent = report.time;
+    document.getElementById("guide-result-later").textContent = report.later;
+  }
+
+  function chooseGuide(decision, choice) {
+    const before = Guide.snapshot(state);
+    Guide.marksOf(state);
+    guideHold = true;
+    if (choice.kind === "mark") {
+      if (choice.mark) state.guideMarks[choice.mark] = true;
+      const after = Guide.snapshot(state);
+      const report = Guide.changeReport(before, after, decision, choice, { ok: true, message: choice.detail });
+      showGuideResult(report);
+      save();
+      refreshHud();
+      return;
+    }
+    if (choice.kind === "skipChores") state.choresSkippedToday = true;
+    if (choice.kind === "skipWork") state.workSkippedToday = true;
+    if (choice.kind === "waitBills") state.guideMarks.billsWait = state.month;
+    if (choice.kind === "lookInvest") {
+      state.lookedAtInvesting = true;
+      if (choice.mark) state.guideMarks[choice.mark] = true;
+      openPanel("broker");
+      const afterLook = Guide.snapshot(state);
+      showGuideResult(Guide.changeReport(before, afterLook, decision, choice, { ok: true, message: "The brokerage is open. Quotes stay real, or the game says they are missing." }));
+      save();
+      refreshHud();
+      return;
+    }
+    if (choice.kind === "skipChores" || choice.kind === "skipWork" || choice.kind === "waitBills") {
+      const afterSkip = Guide.snapshot(state);
+      showGuideResult(Guide.changeReport(before, afterSkip, decision, choice, { ok: true, message: choice.detail }));
+      save();
+      refreshHud();
+      return;
+    }
+    const result = act(choice.kind, choice.payload) || { ok: false, message: document.getElementById("toast").textContent };
+    if (result.ok && choice.mark && state.guideMarks) state.guideMarks[choice.mark] = true;
+    const after = Guide.snapshot(state);
+    showGuideResult(Guide.changeReport(before, after, decision, choice, result));
+    refreshHud();
   }
 
   function closePanel() {
@@ -70,6 +155,7 @@
     if (openPlace === "broker") openPanel("broker");
     if (openPlace === "money") openMoney();
     refreshHud();
+    if (!guideHold) refreshGuide();
   }
 
   function openPanel(placeId) {
@@ -109,9 +195,9 @@
   }
 
   function act(kind, payload) {
-    if (kind === "quotes") { refreshQuotes(); return; }
-    if (kind === "money") { openMoney(); return; }
-    if (kind === "checkin") { showCheckIn(); return; }
+    if (kind === "quotes") { refreshQuotes(); return { ok: true, message: "Refreshing quotes." }; }
+    if (kind === "money") { openMoney(); return { ok: true, message: "Money details are open." }; }
+    if (kind === "checkin") { showCheckIn(); return { ok: true, message: "Life check-in is open." }; }
     let result = { ok: false, message: "Nothing happened." };
     if (kind === "sleep") result = Sim.sleep(state);
     else if (kind === "chores") result = Sim.doChores(state);
@@ -134,6 +220,9 @@
     else if (kind === "insure") result = Sim.setInsurance(state, payload.kind, payload.on);
     else if (kind === "transit") result = Sim.setTransit(state, payload);
     else if (kind === "car") result = Sim.buyCar(state, payload.id, payload.how);
+    else if (kind === "rest") result = Sim.rest(state);
+    else if (kind === "vacation") result = Sim.takeVacation(state, payload.id, payload.travel);
+    else if (kind === "skipVacation") result = Sim.skipVacation(state);
     else if (kind === "buyStock" || kind === "sellStock") {
       const symbol = String(payload.symbol || "").trim().toUpperCase();
       const quote = quoteState.quotes && quoteState.quotes[symbol];
@@ -148,6 +237,8 @@
     save();
     if (openPlace === "money") openMoney();
     else if (openPlace) openPanel(openPlace);
+    if (!guideHold) refreshGuide();
+    return result;
   }
 
   function openMoney() {
@@ -165,7 +256,10 @@
     document.getElementById("modal-title").textContent = "How to play";
     document.getElementById("modal-body").innerHTML =
       "<ul>" +
-      "<li>You start at age 10. Walk the larger town and go inside places.</li>" +
+      "<li>The guide on the left shows the next life decision. Each choice explains the tradeoff and then shows what changed in money, time, and later options.</li>" +
+      "<li>You start at age 10. The town is large. Walk, bike, take the bus, or drive, then go inside places.</li>" +
+      "<li>Walking uses time and energy. A bike, bus pass, or car makes school, work, the store, and far places easier. Rest or sleep at home to get energy back.</li>" +
+      "<li>The Travel Desk lists a day trip, a nearby trip, and a farther trip. Each shows cost and whether it uses walking, a bike, the bus, or a car. You can skip a vacation.</li>" +
       "<li>A new life starts with no food at home. Buy a meal at the Corner Market before school. A snack does not count as food at home.</li>" +
       "<li>As a child: attend Maple Elementary, do chores for allowance, and save.</li>" +
       "<li>Grow up at home after school and chores. Teens use the high school, job board, and brokerage.</li>" +
@@ -185,7 +279,17 @@
       if (state.carId == null) state.carId = null;
       if (state.hasChild == null) state.hasChild = false;
       if (!state.holdings) state.holdings = {};
+      if (state.energy == null) state.energy = 100;
+      if (state.maxEnergy == null) state.maxEnergy = 100;
+      if (state.vacationsTaken == null) state.vacationsTaken = 0;
+      if (state.tripPixels == null) Sim.resetTrip(state);
+      if (!state.guideMarks) state.guideMarks = { saved: false, housing: false, travel: false, kids: false, invest: false, vacation: false, billsWait: 0 };
+      if (state.choresSkippedToday == null) state.choresSkippedToday = false;
+      if (state.workSkippedToday == null) state.workSkippedToday = false;
       player = saved.player || player;
+      if (!player || player.x < 16 || player.y < 16 || player.x > Town.COLS * Town.TILE - 16 || player.y > Town.ROWS * Town.TILE - 16 || Town.solidAt(player.x, player.y)) {
+        player = { x: Town.spawn.x, y: Town.spawn.y, facing: "down", moving: false, step: 0 };
+      }
     } else {
       state = Sim.createGame(mode);
       player = { x: Town.spawn.x, y: Town.spawn.y, facing: "down", moving: false, step: 0 };
@@ -195,9 +299,11 @@
     showScreen("game");
     resizeCanvas();
     requestAnimationFrame(resizeCanvas);
+    guideHold = false;
     refreshHud();
+    refreshGuide();
     save();
-    if (!saved) toast("You are " + state.age + ". Buy food at the Corner Market, then walk to Maple Elementary.");
+    if (!saved) toast("You are " + state.age + ". The guide on the left shows the next decision.");
     else if (state.hungry) toast("No food at home. Buy a meal at the Corner Market before school or work.");
     else toast("Welcome back. You are " + state.age + ".");
   }
@@ -212,8 +318,17 @@
     canvas.style.height = Math.floor(600 * scale) + "px";
   }
 
+  function travelSpeed() {
+    const ride = Sim.travelOf((state && state.transit) || "walk");
+    let speed = ride.speed;
+    if (state && (state.transit === "walk" || !state.transit) && (state.energy || 0) <= 12) speed *= 0.55;
+    return speed;
+  }
+
   function tryMove(dx, dy) {
-    const speed = state && state.transit === "bike" ? 3.5 : state && state.transit === "car" ? 4 : 2.8;
+    const speed = travelSpeed();
+    const ox = player.x;
+    const oy = player.y;
     const nx = player.x + dx * speed;
     const ny = player.y + dy * speed;
     if (!Town.solidAt(nx, player.y) && !Town.solidAt(nx + 6, player.y) && !Town.solidAt(nx - 6, player.y)) player.x = nx;
@@ -222,6 +337,15 @@
       player.moving = true;
       player.step += 0.25;
       player.facing = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down");
+    }
+    const moved = Math.hypot(player.x - ox, player.y - oy);
+    if (state && moved > 0) {
+      const before = state.energy;
+      Sim.applyTravel(state, moved, state.transit || "walk");
+      if (before > 0 && state.energy <= 0 && (state.transit === "walk" || !state.transit)) {
+        toast("You are tired from walking. A bike, bus, or car would save energy. Rest at home.");
+      }
+      refreshHud();
     }
   }
 
@@ -255,6 +379,12 @@
     if (!state || !panel.hidden) return;
     const place = Town.nearestPlace(player);
     if (!place) { toast("Walk up to a door first."); return; }
+    const trip = Sim.tripSummary(state);
+    if (trip.tiles >= 4) {
+      toast(trip.name + " here: " + trip.minutes + " min, " + trip.energy + " energy. Energy left: " + Math.round(state.energy) + ".");
+      Sim.resetTrip(state);
+      refreshHud();
+    }
     openPanel(place.id);
   }
 
@@ -270,6 +400,10 @@
   document.getElementById("btn-goal").addEventListener("click", () => openPanel("hall"));
   document.getElementById("btn-interact").addEventListener("click", interact);
   document.getElementById("btn-close-panel").addEventListener("click", closePanel);
+  document.getElementById("btn-guide-next").addEventListener("click", () => {
+    guideHold = false;
+    refreshGuide();
+  });
   document.getElementById("btn-keep").addEventListener("click", () => { state.keepPlaying = true; showScreen("game"); save(); });
   document.getElementById("btn-again").addEventListener("click", () => {
     localStorage.removeItem(SAVE_KEY);
@@ -307,5 +441,6 @@
     getQuotes: () => quoteState,
     act,
     interact,
+    getGuide: () => Guide.nextDecision(state, quoteState.quotes),
   };
 })();

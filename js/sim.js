@@ -46,6 +46,58 @@
     return Data.FOODS[state.mode].find((food) => food.id === foodId) || null;
   }
 
+  function travelOf(mode) {
+    return Data.TRAVEL[mode] || Data.TRAVEL.walk;
+  }
+
+  function vacationOf(state, vacationId) {
+    return (Data.VACATIONS[state.mode] || []).find((trip) => trip.id === vacationId) || null;
+  }
+
+  function travelEstimate(pixels, mode) {
+    const ride = travelOf(mode);
+    const tiles = Math.max(0, Number(pixels) || 0) / 32;
+    return {
+      mode: ride.id,
+      tiles: roundCash(tiles),
+      minutes: Math.max(0, Math.round(tiles * ride.minutesPerTile)),
+      energy: Math.max(0, roundCash(tiles * ride.energyPerTile)),
+    };
+  }
+
+  function applyTravel(state, pixels, mode) {
+    const ride = travelOf(mode || state.transit || "walk");
+    const dist = Math.max(0, Number(pixels) || 0);
+    const tiles = dist / 32;
+    const minutes = tiles * ride.minutesPerTile;
+    const energy = tiles * ride.energyPerTile;
+    const maxEnergy = state.maxEnergy || 100;
+    if (state.energy == null) state.energy = maxEnergy;
+    state.energy = Math.max(0, roundCash(state.energy - energy));
+    state.tripPixels = (state.tripPixels || 0) + dist;
+    state.tripMinutes = (state.tripMinutes || 0) + minutes;
+    state.tripEnergy = (state.tripEnergy || 0) + energy;
+    return { mode: ride.id, tiles: roundCash(tiles), minutes: Math.round(minutes), energy: roundCash(energy) };
+  }
+
+  function tripSummary(state) {
+    const mode = state.transit || "walk";
+    const ride = travelOf(mode);
+    return {
+      mode,
+      name: ride.name,
+      minutes: Math.round(state.tripMinutes || 0),
+      energy: Math.round(state.tripEnergy || 0),
+      tiles: roundCash((state.tripPixels || 0) / 32),
+    };
+  }
+
+  function resetTrip(state) {
+    state.tripPixels = 0;
+    state.tripMinutes = 0;
+    state.tripEnergy = 0;
+  }
+
   function debtOf(state) {
     return roundCash(state.creditBalance + state.carLoan + state.unpaidBills + state.unpaidRent);
   }
@@ -154,6 +206,15 @@
       teenActions: 0,
       transit: "walk",
       ownsBike: false,
+      energy: 100,
+      maxEnergy: 100,
+      tripPixels: 0,
+      tripMinutes: 0,
+      tripEnergy: 0,
+      vacationsTaken: 0,
+      guideMarks: { saved: false, housing: false, travel: false, kids: false, invest: false, vacation: false, billsWait: 0 },
+      choresSkippedToday: false,
+      workSkippedToday: false,
       carId: null,
       carLoan: 0,
       carPaymentLeft: 0,
@@ -213,6 +274,7 @@
       state.stage = "teen";
       state.age = 14;
       state.jobId = null;
+      if (state.guideMarks) state.guideMarks.vacation = false;
       log(state, "Turned 14. Teen years: high school, a first job, and investing.");
       return ok(state, "You are 14. High school, the job board, and the brokerage are open.");
     }
@@ -221,6 +283,7 @@
       if (!state.jobId && state.teenActions < 3) return fail("As a teen, take a job or keep showing up. Then you can turn 18.");
       state.stage = "adult";
       state.age = 18;
+      if (state.guideMarks) state.guideMarks.vacation = false;
       log(state, "Turned 18. Adult choices: jobs, housing, building, credit, and investing.");
       return ok(state, "You are 18. Housing, cars, food choices, a child, jobs, and a credit card are open.");
     }
@@ -372,7 +435,7 @@
     const mode = modeOf(state);
     if (transit === "walk") {
       state.transit = "walk";
-      return ok(state, "You will walk.");
+      return ok(state, "You will walk. The town is large, so walking takes more time and energy.");
     }
     if (transit === "bike") {
       if (state.mode !== "easy") return fail("The used bike is the Easy Street ride.");
@@ -382,17 +445,17 @@
         state.ownsBike = true;
       }
       state.transit = "bike";
-      return ok(state, "You ride a bike. No monthly fare.");
+      return ok(state, "You ride a bike. Faster than walking, with less energy and no monthly fare.");
     }
     if (transit === "bus") {
       if (state.stage === "child") return fail("A bus pass is a teen and adult cost.");
       state.transit = "bus";
-      return ok(state, "Bus pass chosen. It shows up in monthly costs.");
+      return ok(state, "Bus pass chosen. Riding is faster than walking and uses little energy. The pass shows up in monthly costs.");
     }
     if (transit === "car") {
       if (!state.notices.includes("owns-car")) return fail("Buy the car first.");
       state.transit = "car";
-      return ok(state, "You will drive.");
+      return ok(state, "You will drive. The car is the fastest way across town and uses almost no energy.");
     }
     return fail("Pick a way to get around.");
   }
@@ -578,12 +641,14 @@
     return notes;
   }
 
-  function sleep(state) {
+  function passCalendarDay(state) {
     const notes = [];
     state.workedToday = false;
     state.studiedToday = false;
     state.attendedToday = false;
     state.choresToday = false;
+    state.choresSkippedToday = false;
+    state.workSkippedToday = false;
     state.day += 1;
     if (state.day > 6) {
       state.day = 0;
@@ -602,8 +667,52 @@
       state.hungry = true;
       notes.push("Still no food at home.");
     }
+    return notes;
+  }
+
+  function sleep(state) {
+    const notes = passCalendarDay(state);
+    state.energy = state.maxEnergy || 100;
+    resetTrip(state);
     if (!notes.length) notes.push("You slept. It is " + Data.DAYS[state.day] + ".");
+    else notes.unshift("You slept. Energy is full again.");
     return ok(state, notes.join(" "));
+  }
+
+  function rest(state) {
+    const maxEnergy = state.maxEnergy || 100;
+    if ((state.energy || 0) >= maxEnergy) return fail("You are already rested.");
+    state.energy = Math.min(maxEnergy, roundCash((state.energy || 0) + 40));
+    log(state, "Rested at home. Energy is now " + Math.round(state.energy) + ".");
+    return ok(state, "You rested. Energy is now " + Math.round(state.energy) + ".");
+  }
+
+  function takeVacation(state, vacationId, travel) {
+    const trip = vacationOf(state, vacationId);
+    if (!trip) return fail("That vacation is not offered.");
+    const option = trip.options[travel];
+    if (!option) return fail("That vacation does not use " + travel + ".");
+    if (travel === "car" && !state.notices.includes("owns-car")) return fail("That trip needs a car.");
+    if (travel === "bike" && !state.ownsBike) return fail("That trip needs a bike.");
+    if (travel === "walk" && trip.id !== "day") return fail("Walking is only for the day trip.");
+    const cashBefore = state.cash;
+    const err = spendCash(state, option.price, "Paid " + money(option.price) + " for " + trip.name + " by " + travel + ".");
+    if (err) return err;
+    const notes = [];
+    for (let i = 0; i < trip.days; i++) notes.push.apply(notes, passCalendarDay(state));
+    const maxEnergy = state.maxEnergy || 100;
+    state.energy = Math.max(18, roundCash(maxEnergy - option.energy));
+    state.vacationsTaken = (state.vacationsTaken || 0) + 1;
+    resetTrip(state);
+    log(state, trip.name + " by " + travel + " took " + trip.days + " day" + (trip.days === 1 ? "" : "s") + ". Cash went from " + money(cashBefore) + " to " + money(state.cash) + ".");
+    const when = Data.DAYS[state.day] + ", week " + state.week + ", month " + state.month;
+    const extra = notes.length ? " " + notes[notes.length - 1] : "";
+    return ok(state, trip.name + " by " + travel + " cost " + money(option.price) + " and took " + trip.days + " day" + (trip.days === 1 ? "" : "s") + ". It is now " + when + ". Cash is " + money(state.cash) + "." + extra);
+  }
+
+  function skipVacation(state) {
+    log(state, "Skipped a vacation. Cash and the calendar stayed the same.");
+    return ok(state, "You stayed home. Cash is still " + money(state.cash) + ", and it is still " + Data.DAYS[state.day] + ".");
   }
 
   function checkInReport(state, quotes) {
@@ -642,6 +751,12 @@
     jobOf,
     carOf,
     foodOf,
+    travelOf,
+    vacationOf,
+    travelEstimate,
+    applyTravel,
+    tripSummary,
+    resetTrip,
     maxShifts,
     debtOf,
     portfolioValue,
@@ -670,6 +785,9 @@
     tradeStock,
     payBills,
     sleep,
+    rest,
+    takeVacation,
+    skipVacation,
     checkInReport,
   };
 })(typeof window !== "undefined" ? window : globalThis);

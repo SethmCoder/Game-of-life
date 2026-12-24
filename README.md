@@ -1,6 +1,6 @@
 # Maple Street
 
-A browser life sim about growing up and money. You start at age 10, walk a larger 2D town, and make choices that change cash, savings, debt, and investments.
+A browser life sim about growing up and money. You start at age 10, cross a large 2D town, and make choices that change cash, savings, debt, and investments. Walking is slow and tiring, so a bike, bus, or car matters.
 
 ## Play
 
@@ -10,7 +10,11 @@ Open `index.html`, or serve the folder:
 python3 -m http.server 8000
 ```
 
-- Walk with arrow keys or WASD. Press E, or Go in, at a door.
+- The guide on the left leads each life stage. It presents the next decision, the tradeoff, and then what changed in money, time, and later options.
+- Walk with arrow keys or WASD. Press E, or Go in, at a door. You can also make the guided choice without hunting for the building.
+- The town is spread out. Walking uses time and energy. The HUD shows energy, how you are traveling, and the cost of the current trip.
+- Transit Stop compares walking, a bike, a bus pass, and cars. A car is the fastest way to school, work, the store, and far places.
+- Travel Desk offers a day trip, a nearby trip, and a farther trip. Each option shows cost and whether it uses walking, a bike, the bus, or a car. You can skip a vacation. A trip spends cash and advances the calendar.
 - As a child: attend Maple Elementary, do chores for allowance, and save at the bank.
 - Grow up at home. Teens use Maple High, the Job Board, and Maple Brokerage.
 - The Job Board lists careers. Each job shows pay, training, and what a month of that pay can cover.

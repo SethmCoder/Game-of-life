@@ -110,6 +110,29 @@ h2 { margin: 0.15rem 0 0; }
   background: #8fbf78;
 }
 
+.play-body {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) 1fr;
+}
+
+.guide {
+  background: var(--paper);
+  border-right: 1px solid var(--line);
+  padding: 0.9rem 0.9rem 1rem;
+  overflow: auto;
+}
+.guide h2 { font-size: 1.25rem; margin-bottom: 0.45rem; }
+.guide-why { color: var(--muted); line-height: 1.4; margin: 0 0 0.6rem; }
+.guide-result {
+  margin-top: 0.8rem;
+  background: #eef6ef;
+  border-radius: 14px;
+  padding: 0.75rem 0.8rem;
+}
+.guide-result p { margin: 0 0 0.4rem; line-height: 1.4; }
+.guide .choice { width: 100%; }
+
 .hud {
   display: flex;
   gap: 1rem;
@@ -134,6 +157,8 @@ h2 { margin: 0.15rem 0 0; }
   padding: 0.25rem 0.65rem;
   min-width: 5.6rem;
 }
+#hud-energy { color: var(--leaf-dark); }
+#hud-trip { font-size: 0.95rem; }
 .hud-stats span { display: block; font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .hud-stats b { font-size: 1.05rem; }
 #hud-debt { color: var(--debt); }
@@ -326,6 +351,8 @@ input { font: inherit; padding: 0.45rem 0.55rem; border-radius: 10px; border: 1p
 @media (max-width: 800px) {
   .mode-grid { grid-template-columns: 1fr; }
   .hud { flex-wrap: wrap; }
+  .play-body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .guide { max-height: 42vh; border-right: 0; border-bottom: 1px solid var(--line); }
   .touch-pad { display: flex; }
   .panel { width: 100%; }
   .place-prompt { bottom: 5.4rem; }

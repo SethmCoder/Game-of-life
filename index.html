@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Maple Street — A Kid Money Life Sim</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%232f6b4f'/><path d='M10 40 L32 16 L54 40 Z' fill='%23f2c14e'/><rect x='22' y='36' width='20' height='16' fill='%23f7efe2'/><rect x='30' y='42' width='6' height='10' fill='%238a4b2f'/></svg>" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="app">
+    <section id="title-screen" class="screen title-screen">
+      <div class="title-card">
+        <p class="eyebrow">A walkable money life</p>
+        <h1>Maple Street</h1>
+        <p class="lede">Walk a real town. Choose a home, a job, and how you spend. Your cash, savings, and debt change because of those choices.</p>
+        <div class="mode-grid">
+          <button type="button" class="mode-card" data-mode="easy" data-testid="mode-easy">
+            <strong>Easy Street</strong>
+            <span>Younger start. Smaller numbers, hints, and a 6-month check-in.</span>
+          </button>
+          <button type="button" class="mode-card" data-mode="hard" data-testid="mode-hard">
+            <strong>Real Bills</strong>
+            <span>Older start. Rent, taxes, interest, and a 12-month check-in.</span>
+          </button>
+        </div>
+        <div class="title-actions">
+          <button type="button" id="btn-continue" class="ghost" hidden data-testid="continue-game">Continue saved life</button>
+          <button type="button" id="btn-how" class="ghost">How to play</button>
+        </div>
+        <p class="fine">Arrow keys or WASD to walk. E or the button to go inside. M opens your money.</p>
+      </div>
+    </section>
+
+    <section id="game-screen" class="screen game-screen" hidden>
+      <header class="hud" id="hud">
+        <div class="hud-brand">
+          <strong>Maple Street</strong>
+          <span id="hud-calendar" data-testid="calendar">Monday · Week 1</span>
+        </div>
+        <div class="hud-stats">
+          <div><span>Cash</span><b id="hud-cash" data-testid="cash">$0</b></div>
+          <div><span>Savings</span><b id="hud-savings" data-testid="savings">$0</b></div>
+          <div><span>Debt</span><b id="hud-debt" data-testid="debt">$0</b></div>
+          <div><span>Month costs</span><b id="hud-costs" data-testid="monthly-costs">$0</b></div>
+        </div>
+        <div class="hud-actions">
+          <button type="button" id="btn-money" data-testid="open-money">Money</button>
+          <button type="button" id="btn-goal" data-testid="open-goal">Goal</button>
+          <button type="button" id="btn-help">Help</button>
+        </div>
+      </header>
+
+      <div class="stage">
+        <canvas id="town" width="960" height="600" data-testid="town-canvas" aria-label="Maple Street town map"></canvas>
+        <div id="place-prompt" class="place-prompt" hidden>
+          <span id="place-name"></span>
+          <button type="button" id="btn-interact" data-testid="interact">Go in</button>
+        </div>
+        <div id="toast" class="toast" hidden data-testid="toast"></div>
+        <div class="touch-pad" aria-hidden="false">
+          <button type="button" data-dir="up" aria-label="Walk up">▲</button>
+          <div>
+            <button type="button" data-dir="left" aria-label="Walk left">◀</button>
+            <button type="button" data-dir="down" aria-label="Walk down">▼</button>
+            <button type="button" data-dir="right" aria-label="Walk right">▶</button>
+          </div>
+        </div>
+      </div>
+
+      <aside id="panel" class="panel" hidden data-testid="place-panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow" id="panel-kicker">Place</p>
+            <h2 id="panel-title">Place</h2>
+          </div>
+          <button type="button" id="btn-close-panel" class="ghost" data-testid="close-panel">Back to town</button>
+        </div>
+        <div id="panel-body" class="panel-body"></div>
+      </aside>
+    </section>
+
+    <section id="end-screen" class="screen end-screen" hidden data-testid="end-screen">
+      <div class="title-card end-card">
+        <p class="eyebrow">Life check-in</p>
+        <h1 id="end-title">Check-in</h1>
+        <p id="end-summary" class="lede"></p>
+        <div id="end-details" class="end-details"></div>
+        <div class="title-actions">
+          <button type="button" id="btn-keep" data-testid="keep-playing">Keep living here</button>
+          <button type="button" id="btn-again" class="ghost" data-testid="start-again">Start again</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h2 id="modal-title">Help</h2>
+      <div id="modal-body"></div>
+      <button type="button" id="btn-close-modal" class="ghost">Close</button>
+    </div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/sim.js"></script>
+  <script src="js/town.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

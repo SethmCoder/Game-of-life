@@ -82,6 +82,7 @@
     body.appendChild(view.body);
     body.scrollTop = 0;
     panel.hidden = false;
+    if (placeId === "broker") state.lookedAtInvesting = true;
     if (placeId === "broker" && !quoteState.loading && !quoteState.ok && !quoteState.fetched) {
       quoteState.fetched = true;
       refreshQuotes();
@@ -179,6 +180,7 @@
     if (saved) {
       state = saved.state;
       if (state.foodDays == null) state.foodDays = 4;
+      if (state.lookedAtInvesting == null) state.lookedAtInvesting = false;
       if (state.carId == null) state.carId = null;
       if (state.hasChild == null) state.hasChild = false;
       if (!state.holdings) state.holdings = {};

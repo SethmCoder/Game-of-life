@@ -171,6 +171,7 @@
       billsPaidMonth: 0,
       holdings: {},
       invested: 0,
+      lookedAtInvesting: false,
       notices: [],
       ledger: [],
       lastPay: null,
@@ -612,9 +613,9 @@
     const goals = [
       { label: "Grew up from childhood", pass: state.stage !== "child" },
       { label: "Went to school", pass: state.schoolDays >= 5 },
-      { label: "Has a teen or adult job, or finished training", pass: !!state.jobId || state.skills.length > 0 || state.stage === "child" },
+      { label: "Has a teen or adult job, or finished training", pass: !!state.jobId || state.skills.length > 0 },
       { label: "Savings of at least " + money(mode.savingsGoal), pass: state.savings >= mode.savingsGoal },
-      { label: "Looked at investing", pass: state.stage === "child" || state.invested > 0 || Object.keys(state.holdings).length > 0 },
+      { label: "Looked at investing", pass: !!state.lookedAtInvesting || state.invested > 0 || Object.keys(state.holdings).length > 0 },
       { label: "Food at home", pass: !state.hungry },
     ];
     const passed = goals.filter((g) => g.pass).length;

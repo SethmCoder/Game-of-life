@@ -23,6 +23,11 @@ function assert(cond, message) {
 const state = Sim.createGame("easy");
 assert(state.age === 10 && state.stage === "child", "starts as a child");
 assert(!Sim.takeJob(state, "cafe").ok, "child cannot take a teen job");
+const childGoals = Sim.checkInReport(state, {}).goals;
+const jobGoal = childGoals.find((goal) => goal.label.indexOf("teen or adult job") >= 0);
+assert(jobGoal && jobGoal.pass === false, "a child who has only looked around does not count as employed or trained");
+const investGoal = childGoals.find((goal) => goal.label === "Looked at investing");
+assert(investGoal && investGoal.pass === false, "a fresh child has not looked at investing yet");
 assert(!Sim.tradeStock(state, "AAPL", 10, "buy", { ok: true, price: 100 }).ok, "child cannot buy stock");
 
 for (let i = 0; i < 5; i++) {
@@ -34,6 +39,7 @@ for (let i = 0; i < 5; i++) {
 assert(Sim.growUp(state).ok && state.age === 14, "grows from child to teen");
 
 assert(Sim.takeJob(state, "cafe").ok, "teen can take cafe job");
+assert(Sim.checkInReport(state, {}).goals.find((goal) => goal.label.indexOf("teen or adult job") >= 0).pass, "taking a teen job marks the job goal done");
 if (state.foodDays < 1) Sim.buyMeal(state, "home", "cash");
 const beforePay = state.cash;
 assert(Sim.workShift(state).ok && state.cash === beforePay + 24, "teen cafe shift pays 3 hours at $8");

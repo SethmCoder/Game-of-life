@@ -18,6 +18,7 @@ python3 -m http.server 8000
 - Transit Stop compares three cars. They differ in price, payment, gas, and insurance.
 - At home as an adult you can choose to have a child. That adds monthly care cost and uses one work shift a week. You can also play without a child.
 - At 18 you can rent or buy at the Housing Office, build at the Builder Yard, open credit, and keep investing.
+- A new life starts with no food at home. Buy a meal at the Corner Market before school.
 - M opens money. Sleep at home to pass days. Food days go down each night. If food runs out, school and work wait until you buy a meal.
 
 **Easy Street** uses smaller prices. **Real Bills** uses tighter allowance, taxes, and higher housing costs.

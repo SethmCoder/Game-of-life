@@ -166,6 +166,7 @@
     document.getElementById("modal-body").innerHTML =
       "<ul>" +
       "<li>You start at age 10. Walk the larger town and go inside places.</li>" +
+      "<li>A new life starts with no food at home. Buy a meal at the Corner Market before school. A snack does not count as food at home.</li>" +
       "<li>As a child: attend Maple Elementary, do chores for allowance, and save.</li>" +
       "<li>Grow up at home after school and chores. Teens use the high school, job board, and brokerage.</li>" +
       "<li>At 18 you can rent, buy, or build a home, compare cars, choose food, use credit, and decide whether to have a child.</li>" +
@@ -196,7 +197,9 @@
     requestAnimationFrame(resizeCanvas);
     refreshHud();
     save();
-    toast("You are " + state.age + ". Start at the Family House, then walk to Maple Elementary.");
+    if (!saved) toast("You are " + state.age + ". Buy food at the Corner Market, then walk to Maple Elementary.");
+    else if (state.hungry) toast("No food at home. Buy a meal at the Corner Market before school or work.");
+    else toast("Welcome back. You are " + state.age + ".");
   }
 
   function resizeCanvas() {

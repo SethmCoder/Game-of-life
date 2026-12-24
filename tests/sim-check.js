@@ -28,6 +28,13 @@ const jobGoal = childGoals.find((goal) => goal.label.indexOf("teen or adult job"
 assert(jobGoal && jobGoal.pass === false, "a child who has only looked around does not count as employed or trained");
 const investGoal = childGoals.find((goal) => goal.label === "Looked at investing");
 assert(investGoal && investGoal.pass === false, "a fresh child has not looked at investing yet");
+assert(childGoals.every((goal) => goal.pass === false), "a fresh game starts with every Town Hall goal not yet done");
+assert(!Sim.attendSchool(state).ok, "school waits until food is bought");
+const snackState = Sim.createGame("easy");
+assert(Sim.buyMeal(snackState, "snack", "cash").ok && snackState.foodDays === 0 && snackState.hungry, "a snack does not put food at home");
+assert(!Sim.checkInReport(snackState, {}).goals.find((goal) => goal.label === "Food at home").pass, "a snack does not mark food at home as done");
+assert(Sim.buyMeal(state, "home", "cash").ok && state.foodDays > 0, "buying a meal puts food at home");
+assert(Sim.checkInReport(state, {}).goals.find((goal) => goal.label === "Food at home").pass, "food at home counts only after a meal is bought");
 assert(!Sim.tradeStock(state, "AAPL", 10, "buy", { ok: true, price: 100 }).ok, "child cannot buy stock");
 
 for (let i = 0; i < 5; i++) {

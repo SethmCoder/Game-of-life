@@ -13,15 +13,15 @@
       <div class="title-card">
         <p class="eyebrow">A walkable money life</p>
         <h1>Maple Street</h1>
-        <p class="lede">Walk a real town. Choose a home, a job, and how you spend. Your cash, savings, and debt change because of those choices.</p>
+        <p class="lede">Start as a child, grow up, and walk a larger town. Choose school, a career, what to eat, a home, a car, and whether to have a child. Stock prices come from real quotes.</p>
         <div class="mode-grid">
           <button type="button" class="mode-card" data-mode="easy" data-testid="mode-easy">
             <strong>Easy Street</strong>
-            <span>Younger start. Smaller numbers, hints, and a 6-month check-in.</span>
+            <span>Smaller prices. Start at 10, grow up, and learn with gentler money.</span>
           </button>
           <button type="button" class="mode-card" data-mode="hard" data-testid="mode-hard">
             <strong>Real Bills</strong>
-            <span>Older start. Rent, taxes, interest, and a 12-month check-in.</span>
+            <span>Same life path, tighter allowance, taxes, and higher housing costs.</span>
           </button>
         </div>
         <div class="title-actions">
@@ -43,6 +43,7 @@
           <div><span>Savings</span><b id="hud-savings" data-testid="savings">$0</b></div>
           <div><span>Debt</span><b id="hud-debt" data-testid="debt">$0</b></div>
           <div><span>Month costs</span><b id="hud-costs" data-testid="monthly-costs">$0</b></div>
+          <div><span>Age</span><b id="hud-age" data-testid="age">10</b></div>
         </div>
         <div class="hud-actions">
           <button type="button" id="btn-money" data-testid="open-money">Money</button>
@@ -103,6 +104,7 @@
   </div>
 
   <script src="js/data.js"></script>
+  <script src="js/quotes.js"></script>
   <script src="js/sim.js"></script>
   <script src="js/town.js"></script>
   <script src="js/ui.js"></script>

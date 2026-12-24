@@ -6,92 +6,81 @@ const root = path.join(__dirname, "..");
 const ctx = { console, globalThis: {} };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(root, "js/data.js"), "utf8"), ctx);
-vm.runInContext(fs.readFileSync(path.join(root, "js/sim.js"), "utf8"), ctx);
+for (const file of ["js/data.js", "js/quotes.js", "js/sim.js"]) {
+  vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), ctx);
+}
 
 const Sim = ctx.MapleSim;
+const Quotes = ctx.MapleQuotes;
 let failed = 0;
-
 function assert(cond, message) {
   if (!cond) {
     failed += 1;
     console.error("FAIL:", message);
-  } else {
-    console.log("ok:", message);
-  }
+  } else console.log("ok:", message);
 }
 
-function snap(state) {
-  return Sim.snapshot(state);
+const state = Sim.createGame("easy");
+assert(state.age === 10 && state.stage === "child", "starts as a child");
+assert(!Sim.takeJob(state, "cafe").ok, "child cannot take a teen job");
+assert(!Sim.tradeStock(state, "AAPL", 10, "buy", { ok: true, price: 100 }).ok, "child cannot buy stock");
+
+for (let i = 0; i < 5; i++) {
+  if (state.foodDays < 2) Sim.buyMeal(state, "home", "cash");
+  assert(Sim.attendSchool(state).ok, "child school day " + (i + 1));
+  if (i < 2) assert(Sim.doChores(state).ok, "chore day " + (i + 1));
+  Sim.sleep(state);
 }
+assert(Sim.growUp(state).ok && state.age === 14, "grows from child to teen");
 
-const easy = Sim.createGame("easy");
-assert(easy.cash === 90 && easy.savings === 25, "easy start cash and savings");
-assert(Sim.debtOf(easy) === 0, "easy starts with no debt");
+assert(Sim.takeJob(state, "cafe").ok, "teen can take cafe job");
+if (state.foodDays < 1) Sim.buyMeal(state, "home", "cash");
+const beforePay = state.cash;
+assert(Sim.workShift(state).ok && state.cash === beforePay + 24, "teen cafe shift pays 3 hours at $8");
 
-const hire = Sim.takeJob(easy, "cafe");
-assert(hire.ok && easy.jobId === "cafe", "can take cafe job");
-const beforePay = easy.cash;
-const work = Sim.workShift(easy);
-assert(work.ok && easy.cash === beforePay + 36, "easy cafe shift pays 4 hours at $9 with no tax");
-assert(easy.lastPay.net === 36, "pay stub take-home matches cash change");
+const quote = Quotes.normalizeQuote({ symbol: "AAPL", name: "Apple Inc.", last: "200.00", realTime: true, last_time: "2026-12-24" });
+assert(quote.ok && quote.price === 200 && quote.timing === "Live", "quote parser keeps a real price and live flag");
+const stringLive = Quotes.normalizeQuote({ symbol: "MSFT", name: "Microsoft Corporation", last: "466.63", realTime: "true" });
+assert(stringLive.ok && stringLive.timing === "Live", "string live flag from the quote feed is labeled Live");
+const delayed = Quotes.normalizeQuote({ symbol: "KO", name: "The Coca-Cola Company", last: "94.07", realTime: "false" });
+assert(delayed.ok && delayed.timing === "Delayed", "string delayed flag is labeled Delayed");
+assert(!Quotes.normalizeQuote({ symbol: "AAPL", last: "--", realTime: false }).ok, "missing price is not turned into a fake quote");
 
-const food = Sim.buyFood(easy, "cash");
-assert(food.ok && easy.cash === beforePay + 36 - 16, "groceries reduce cash by the weekly food price");
-assert(easy.foodWeeks === 2, "groceries add a week of food");
+if (state.cash < 10) Sim.doChores(state);
+state.cash = Math.max(state.cash, 20);
+const beforeBuy = state.cash;
+assert(Sim.tradeStock(state, "AAPL", 10, "buy", quote).ok && state.cash === beforeBuy - 10, "stock buy spends cash");
+assert(Math.abs(state.holdings.AAPL - 10 / 200) < 1e-9, "shares follow the quoted price");
 
-Sim.openCredit(easy);
-const snack = Sim.buySnack(easy, "card");
-assert(snack.ok && easy.creditBalance === 4, "card snack raises credit balance, not cash");
-const cashAfterSnack = easy.cash;
-assert(cashAfterSnack === beforePay + 36 - 16, "card purchase leaves cash unchanged");
+let teenSchool = 0;
+let guard = 0;
+while (teenSchool < 3 && guard < 12) {
+  Sim.sleep(state);
+  if (state.foodDays < 1) Sim.buyMeal(state, "home", "cash");
+  if (Sim.attendSchool(state).ok) teenSchool += 1;
+  guard += 1;
+}
+assert(Sim.growUp(state).ok && state.stage === "adult", "grows from teen to adult");
 
-const saved = Sim.moveSavings(easy, 10, "in");
-assert(saved.ok && easy.savings === 35 && easy.cash === cashAfterSnack - 10, "saving moves cash into savings");
+const foodBefore = state.foodDays;
+const cashBeforeFood = state.cash;
+assert(Sim.buyMeal(state, "takeout", "cash").ok, "takeout can be bought");
+assert(state.foodDays === foodBefore + 3, "takeout adds 3 food days");
+assert(state.cash < cashBeforeFood, "takeout costs cash");
 
-const pay = Sim.payCard(easy, 4);
-assert(pay.ok && easy.creditBalance === 0, "card payoff returns balance to zero");
-
-easy.creditBalance = 50;
-easy.creditOpen = true;
-easy.creditPaidThisMonth = 0;
-easy.billsPaidMonth = easy.month;
-const interestStateCash = easy.cash;
-// Force a month close by paying bills first so unpaid path stays separate.
-easy.billsPaidMonth = 0;
-Sim.payBills(easy);
-const beforeInterest = easy.creditBalance;
-// closeMonth is internal; sleep through a month instead.
-easy.day = 6;
-easy.week = 4;
-easy.foodWeeks = 3;
-const monthEnd = Sim.sleep(easy);
-assert(monthEnd.ok, "sleeping Sunday of week 4 closes the month");
-assert(easy.month === 2, "month advances after four weeks");
-const expectedInterest = Math.max(1, Math.round(beforeInterest * (0.12 / 12)));
-assert(easy.creditBalance === beforeInterest + expectedInterest + (easy.creditPaidThisMonth === 0 ? 12 : 0) || easy.creditBalance >= beforeInterest, "interest or late fee changes card balance");
-assert(easy.cash !== undefined && easy.savings >= 35, "month close keeps savings non-negative");
-void interestStateCash;
-
-const hard = Sim.createGame("hard");
-assert(hard.housingId === "hostel" && hard.cash === 260, "hard mode starts at the hostel with tighter cash");
-Sim.takeJob(hard, "market");
-Sim.setHours(hard, "full");
-const hardBefore = hard.cash;
-Sim.workShift(hard);
-assert(hard.cash === hardBefore + Math.round(14 * 8 * 0.88), "hard paycheck withholds tax");
-Sim.openCredit(hard);
-hard.cash = 10;
-const charged = Sim.buyFood(hard, "card");
-assert(charged.ok && hard.creditBalance === 52 && hard.cash === 10, "hard mode can buy food on credit");
-const over = Sim.buyFood(hard, "card");
-hard.creditBalance = 345;
-const blocked = Sim.buySnack(hard, "card");
-assert(!blocked.ok && hard.creditBalance === 345, "card refuses a charge past the limit");
-void over;
-
-const report = Sim.checkInReport(easy);
-assert(report.goals.length === 6, "check-in scores six life goals");
+state.cash = 800;
+assert(Sim.chooseHousing(state, "oak").ok && state.housingId === "oak", "adult can buy the oak house");
+assert(Sim.buyCar(state, "hatch", "cash").ok && state.carId === "hatch", "adult can buy the cheaper car");
+assert(Sim.buyCar(state, "sedan", "cash").ok === false, "only one car can be owned");
+const costs = Sim.monthlyCosts(state);
+assert(costs.lines.some((line) => line.label === "Gas" && line.amount === 10), "hatchback gas cost is the cheaper car cost");
+assert(Sim.setInsurance(state, "car", true).ok && state.carInsured, "car insurance can be turned on");
+assert(Sim.monthlyCosts(state).lines.some((line) => line.label === "Car insurance" && line.amount === 8), "hatchback insurance is cheaper than the other cars");
+assert(Sim.setHours(state, "full").ok, "adult can choose full-time hours");
+assert(Sim.maxShifts(state) === 5, "full-time adult week is 5 shifts before a child");
+assert(Sim.welcomeChild(state).ok && state.hasChild, "having a child is optional and recorded");
+assert(Sim.maxShifts(state) === 4, "a child reduces full-time adult shifts from 5 to 4");
+assert(Sim.monthlyCosts(state).lines.some((line) => line.label === "Child care" && line.amount === 35), "child care appears in monthly costs");
 
 if (failed) {
   console.error(failed + " checks failed");

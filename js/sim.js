@@ -2,8 +2,15 @@
   const Data = root.MapleData;
 
   function money(n) {
-    const sign = n < 0 ? "-" : "";
-    return sign + "$" + Math.abs(Math.round(n)).toLocaleString("en-US");
+    const v = Math.round((Number(n) || 0) * 100) / 100;
+    const sign = v < 0 ? "-" : "";
+    const abs = Math.abs(v);
+    const digits = Math.abs(abs - Math.round(abs)) < 0.001 ? 0 : 2;
+    return sign + "$" + abs.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: 2 });
+  }
+
+  function roundCash(n) {
+    return Math.round(n * 100) / 100;
   }
 
   function modeOf(state) {
@@ -19,115 +26,54 @@
     return Data.JOBS[state.mode].find((j) => j.id === state.jobId) || null;
   }
 
-  function courseList(state) {
-    return Object.values(modeOf(state).courses);
-  }
-
-  function hasSkill(state, skill) {
-    return !skill || state.skills.includes(skill);
+  function stageRank(stage) {
+    return stage === "adult" ? 2 : stage === "teen" ? 1 : 0;
   }
 
   function maxShifts(state) {
-    return state.hours === "full" ? 5 : 3;
+    if (state.stage === "child") return 0;
+    let shifts = state.stage === "teen" ? (state.hours === "full" ? 4 : 3) : (state.hours === "full" ? 5 : 3);
+    if (state.hasChild) shifts = Math.max(1, shifts - 1);
+    return shifts;
+  }
+
+  function carOf(state) {
+    if (!state.carId) return null;
+    return Data.CARS[state.mode].find((car) => car.id === state.carId) || null;
+  }
+
+  function foodOf(state, foodId) {
+    return Data.FOODS[state.mode].find((food) => food.id === foodId) || null;
   }
 
   function debtOf(state) {
-    return state.creditBalance + state.carLoan + state.unpaidBills + state.unpaidRent;
+    return roundCash(state.creditBalance + state.carLoan + state.unpaidBills + state.unpaidRent);
   }
 
-  function netWorth(state) {
-    return state.cash + state.savings - debtOf(state);
+  function portfolioValue(state, quotes) {
+    let total = 0;
+    let missing = false;
+    Object.keys(state.holdings).forEach((symbol) => {
+      const shares = state.holdings[symbol];
+      if (!shares) return;
+      const quote = quotes && quotes[symbol];
+      if (!quote || !quote.ok) {
+        missing = true;
+        return;
+      }
+      total += shares * quote.price;
+    });
+    return { value: roundCash(total), missing };
+  }
+
+  function netWorth(state, quotes) {
+    const port = portfolioValue(state, quotes);
+    return roundCash(state.cash + state.savings + (port.missing ? 0 : port.value) - debtOf(state));
   }
 
   function log(state, text) {
-    state.ledger.unshift({
-      week: state.week,
-      month: state.month,
-      day: state.day,
-      text,
-      cash: state.cash,
-      savings: state.savings,
-      debt: debtOf(state),
-    });
+    state.ledger.unshift({ text, cash: state.cash, savings: state.savings, debt: debtOf(state) });
     state.ledger = state.ledger.slice(0, 40);
-  }
-
-  function monthlyCosts(state) {
-    const mode = modeOf(state);
-    const home = housingOf(state);
-    const lines = [];
-    if (home && home.monthly) lines.push({ id: "rent", label: home.id === "family" ? "Household share" : "Rent", amount: home.monthly });
-    if (home && home.weekly) lines.push({ id: "hostel", label: "Hostel, about 4 weeks", amount: home.weekly * 4 });
-    if (mode.utilities) lines.push({ id: "utilities", label: "Utilities", amount: mode.utilities });
-    lines.push({ id: "phone", label: "Phone", amount: mode.phone });
-    lines.push({ id: "food", label: "Food, about 4 weeks", amount: mode.foodWeek * 4 });
-    if (state.transit === "bus") lines.push({ id: "bus", label: "Bus pass", amount: mode.busPass });
-    if (state.transit === "car") {
-      if (state.carPaymentLeft > 0) lines.push({ id: "car", label: "Car payment", amount: mode.carPayment });
-      lines.push({ id: "gas", label: "Gas", amount: mode.gas });
-      if (state.carInsured) lines.push({ id: "carIns", label: "Car insurance", amount: mode.carInsurance });
-    }
-    if (state.healthInsured) lines.push({ id: "health", label: "Health insurance", amount: mode.healthInsurance });
-    if (state.hasChild) lines.push({ id: "child", label: "Child care", amount: mode.childCost });
-    if (state.creditOpen && state.creditBalance > 0) {
-      lines.push({ id: "cardMin", label: "Card minimum (estimate)", amount: minimumPayment(state) });
-    }
-    const total = lines.reduce((sum, line) => sum + line.amount, 0);
-    return { lines, total };
-  }
-
-  function minimumPayment(state) {
-    if (!state.creditOpen || state.creditBalance <= 0) return 0;
-    return Math.min(state.creditBalance, Math.max(state.mode === "easy" ? 10 : 25, Math.ceil(state.creditBalance * 0.1)));
-  }
-
-  function createGame(modeId) {
-    const mode = Data.MODES[modeId] || Data.MODES.easy;
-    const state = {
-      mode: mode.id,
-      month: 1,
-      week: 1,
-      day: 0,
-      cash: mode.startCash,
-      savings: mode.startSavings,
-      creditOpen: false,
-      creditLimit: mode.creditLimit,
-      creditBalance: 0,
-      creditPaidThisMonth: 0,
-      apr: mode.apr,
-      housingId: mode.id === "easy" ? "family" : "hostel",
-      jobId: null,
-      hours: "part",
-      shiftsThisWeek: 0,
-      workedToday: false,
-      studiedToday: false,
-      transit: "walk",
-      ownsBike: false,
-      carLoan: 0,
-      carPaymentLeft: 0,
-      missedCarPays: 0,
-      carInsured: false,
-      healthInsured: false,
-      foodWeeks: 1,
-      hungry: false,
-      skills: [],
-      courseId: null,
-      courseSessions: 0,
-      hasChild: false,
-      unpaidBills: 0,
-      unpaidRent: 0,
-      billsPaidMonth: 0,
-      bailoutUsed: false,
-      monthsFinished: 0,
-      checkInDone: false,
-      keepPlaying: false,
-      notices: [],
-      ledger: [],
-      lastPay: null,
-      gameOverNotice: false,
-    };
-    log(state, "A new life starts on Maple Street.");
-    return state;
   }
 
   function fail(message) {
@@ -139,21 +85,206 @@
   }
 
   function spendCash(state, amount, reason) {
+    amount = roundCash(amount);
     if (amount < 0) return fail("That amount is not valid.");
-    if (state.cash < amount) return fail("Not enough cash. You have " + money(state.cash) + ".");
-    state.cash -= amount;
+    if (state.cash + 0.001 < amount) return fail("Not enough cash. You have " + money(state.cash) + ".");
+    state.cash = roundCash(state.cash - amount);
     log(state, reason + " Cash is now " + money(state.cash) + ".");
     return null;
   }
 
-  function chargeCard(state, amount, reason) {
-    if (!state.creditOpen) return fail("Open a credit card at the bank first.");
-    if (state.creditBalance + amount > state.creditLimit) {
-      return fail("That charge would pass the card limit of " + money(state.creditLimit) + ".");
+  function monthlyCosts(state) {
+    const mode = modeOf(state);
+    const home = housingOf(state);
+    const lines = [];
+    if (state.stage === "adult" && home) {
+      if (home.kind === "family") lines.push({ label: "Household share", amount: mode.familyShare });
+      else if (home.kind === "rent") lines.push({ label: "Rent", amount: home.monthly });
+      else lines.push({ label: "Home upkeep", amount: home.monthly });
     }
-    state.creditBalance += amount;
-    log(state, reason + " Card balance is now " + money(state.creditBalance) + ".");
-    return null;
+    if (state.stage === "adult" && mode.utilities) lines.push({ label: "Utilities", amount: mode.utilities });
+    const phone = mode.phone[state.stage] || 0;
+    if (phone) lines.push({ label: "Phone", amount: phone });
+    lines.push({ label: "Food you buy, about 4 weeks", amount: mode.foodWeek[state.stage] * 4 });
+    if (state.transit === "bus") lines.push({ label: "Bus pass", amount: mode.busPass });
+    const car = carOf(state);
+    if (state.transit === "car" && car) {
+      if (state.carPaymentLeft > 0) lines.push({ label: car.name + " payment", amount: car.payment });
+      lines.push({ label: "Gas", amount: car.gas });
+      if (state.carInsured) lines.push({ label: "Car insurance", amount: car.insurance });
+    }
+    if (state.hasChild) lines.push({ label: "Child care", amount: mode.childCost });
+    if (state.healthInsured) lines.push({ label: "Health insurance", amount: mode.healthInsurance });
+    if (state.creditOpen && state.creditBalance > 0) lines.push({ label: "Card minimum (estimate)", amount: minimumPayment(state) });
+    return { lines, total: lines.reduce((sum, line) => sum + line.amount, 0) };
+  }
+
+  function minimumPayment(state) {
+    if (!state.creditOpen || state.creditBalance <= 0) return 0;
+    const floor = state.mode === "easy" ? 10 : 25;
+    return Math.min(state.creditBalance, Math.max(floor, Math.ceil(state.creditBalance * 0.1)));
+  }
+
+  function createGame(modeId) {
+    const mode = Data.MODES[modeId] || Data.MODES.easy;
+    const state = {
+      mode: mode.id,
+      stage: "child",
+      age: 10,
+      month: 1,
+      week: 1,
+      day: 0,
+      cash: mode.id === "easy" ? 18 : 10,
+      savings: mode.id === "easy" ? 6 : 2,
+      creditOpen: false,
+      creditLimit: mode.creditLimit,
+      creditBalance: 0,
+      creditPaidThisMonth: 0,
+      apr: mode.apr,
+      housingId: "family",
+      jobId: null,
+      hours: "part",
+      shiftsThisWeek: 0,
+      workedToday: false,
+      studiedToday: false,
+      attendedToday: false,
+      choresToday: false,
+      schoolDays: 0,
+      choreDays: 0,
+      teenActions: 0,
+      transit: "walk",
+      ownsBike: false,
+      carId: null,
+      carLoan: 0,
+      carPaymentLeft: 0,
+      missedCarPays: 0,
+      carInsured: false,
+      healthInsured: false,
+      hasChild: false,
+      foodDays: 4,
+      hungry: false,
+      skills: [],
+      courseId: null,
+      courseSessions: 0,
+      unpaidBills: 0,
+      unpaidRent: 0,
+      billsPaidMonth: 0,
+      holdings: {},
+      invested: 0,
+      notices: [],
+      ledger: [],
+      lastPay: null,
+      monthsFinished: 0,
+      checkInDone: false,
+      keepPlaying: false,
+    };
+    log(state, "You are 10 and live at the Family House.");
+    return state;
+  }
+
+  function attendSchool(state) {
+    if (state.stage === "adult") return fail("Adult classes are the courses at Maple High, not daily attendance.");
+    if (state.day === 5 || state.day === 6) return fail("School is closed on the weekend.");
+    if (state.attendedToday) return fail("You already went to school today.");
+    if (state.hungry) return fail("Eat before school. Buy food at the market.");
+    state.attendedToday = true;
+    state.schoolDays += 1;
+    if (state.stage === "teen") state.teenActions += 1;
+    log(state, "Attended school. School days: " + state.schoolDays + ".");
+    return ok(state, state.stage === "child" ? "School day done. Childhood school days: " + state.schoolDays + "." : "High school day done.");
+  }
+
+  function doChores(state) {
+    if (state.stage !== "child") return fail("Chores and allowance are for childhood.");
+    if (state.choresToday) return fail("You already did today's chores.");
+    state.choresToday = true;
+    state.choreDays += 1;
+    const pay = modeOf(state).allowance;
+    state.cash = roundCash(state.cash + pay);
+    log(state, "Did chores and got " + money(pay) + " allowance.");
+    return ok(state, "Allowance: " + money(pay) + ". Chore days: " + state.choreDays + ".");
+  }
+
+  function growUp(state) {
+    if (state.stage === "child") {
+      if (state.schoolDays < 5) return fail("Go to Maple Elementary on 5 school days before you grow up. You have " + state.schoolDays + ".");
+      if (state.choreDays < 2) return fail("Do chores on 2 days so childhood choices count. You have " + state.choreDays + ".");
+      state.stage = "teen";
+      state.age = 14;
+      state.jobId = null;
+      log(state, "Turned 14. Teen years: high school, a first job, and investing.");
+      return ok(state, "You are 14. High school, the job board, and the brokerage are open.");
+    }
+    if (state.stage === "teen") {
+      if (state.schoolDays < 8) return fail("Keep going to school. Teen years need 8 school days total. You have " + state.schoolDays + ".");
+      if (!state.jobId && state.teenActions < 3) return fail("As a teen, take a job or keep showing up. Then you can turn 18.");
+      state.stage = "adult";
+      state.age = 18;
+      log(state, "Turned 18. Adult choices: jobs, housing, building, credit, and investing.");
+      return ok(state, "You are 18. Housing, cars, food choices, a child, jobs, and a credit card are open.");
+    }
+    return fail("You are already grown.");
+  }
+
+  function setHours(state, hours) {
+    if (state.stage === "child") return fail("Children do not set job hours yet.");
+    if (hours !== "part" && hours !== "full") return fail("Pick part-time or full-time.");
+    state.hours = hours;
+    return ok(state, hours === "full" ? "Full-time: more shifts each week." : "Part-time: fewer shifts, more free days.");
+  }
+
+  function takeJob(state, jobId) {
+    const job = Data.JOBS[state.mode].find((j) => j.id === jobId);
+    if (!job) return fail("That job is not listed.");
+    if (state.stage === "child") return fail("Jobs open when you become a teen.");
+    if (stageRank(state.stage) < stageRank(job.stage)) return fail("That job is for an older stage.");
+    if (job.need && !state.skills.includes(job.need)) return fail("You need more training for this job.");
+    state.jobId = job.id;
+    if (state.stage === "teen") state.teenActions += 1;
+    log(state, "Hired as " + job.name + " at " + money(job.wage) + " an hour.");
+    return ok(state, "You got the " + job.name + " job.");
+  }
+
+  function workShift(state) {
+    const job = jobOf(state);
+    if (!job) return fail("Get a job at the Job Board first.");
+    if (state.stage === "child") return fail("Children earn allowance from chores, not job shifts.");
+    if (state.hungry) return fail("You are too hungry to work. Buy food first.");
+    if (state.workedToday) return fail("You already worked today.");
+    if (state.day === 6) return fail("Workplaces rest on Sunday.");
+    if (state.shiftsThisWeek >= maxShifts(state)) return fail("You already worked this week's shifts.");
+    const gross = job.wage * job.shiftHours;
+    const tax = state.stage === "adult" ? Math.round(gross * modeOf(state).taxRate) : 0;
+    const net = roundCash(gross - tax);
+    state.cash = roundCash(state.cash + net);
+    state.shiftsThisWeek += 1;
+    state.workedToday = true;
+    if (state.stage === "teen") state.teenActions += 1;
+    state.lastPay = { job: job.name, hours: job.shiftHours, wage: job.wage, gross, tax, net };
+    log(state, "Paycheck: " + job.shiftHours + " hours at " + money(job.wage) + ", tax " + money(tax) + ", take-home " + money(net) + ".");
+    return ok(state, "Paycheck deposited: " + money(net) + ".");
+  }
+
+  function buyMeal(state, foodId, method) {
+    const food = foodOf(state, foodId);
+    if (!food) return fail("That food is not on the menu.");
+    const cost = food.price[state.stage];
+    const err = pay(state, cost, method, "Bought " + food.name + " for " + money(cost) + ".");
+    if (err) return err;
+    if (food.days > 0) {
+      state.foodDays += food.days;
+      state.hungry = false;
+      return ok(state, food.name + " covers " + food.days + " days. Food left: " + state.foodDays + " days.");
+    }
+    return ok(state, "Snack bought. It does not replace meals.");
+  }
+
+  function welcomeChild(state) {
+    if (state.stage !== "adult") return fail("Having a child is an adult choice.");
+    if (state.hasChild) return fail("A child is already part of this household.");
+    state.hasChild = true;
+    log(state, "A child joined the household. Care costs " + money(modeOf(state).childCost) + " a month, and one work shift a week is set aside.");
+    return ok(state, "Your household grew. Child care is now a monthly cost, and you can work one fewer shift each week.");
   }
 
   function pay(state, amount, method, reason) {
@@ -161,174 +292,140 @@
     return spendCash(state, amount, reason);
   }
 
-  function setHours(state, hours) {
-    if (hours !== "part" && hours !== "full") return fail("Pick part-time or full-time.");
-    if (state.mode === "easy" && hours === "full") {
-      state.hours = "full";
-      return ok(state, "Full-time means up to 5 shifts a week. You will have less free time.");
-    }
-    state.hours = hours;
-    return ok(state, hours === "full" ? "You chose full-time: up to 5 shifts a week." : "You chose part-time: up to 3 shifts a week.");
-  }
-
-  function takeJob(state, jobId) {
-    const job = Data.JOBS[state.mode].find((j) => j.id === jobId);
-    if (!job) return fail("That job is not open.");
-    if (!hasSkill(state, job.need)) return fail("You need more training before this job will hire you.");
-    state.jobId = job.id;
-    state.shiftsThisWeek = 0;
-    log(state, "Hired as " + job.name + " at " + money(job.wage) + " an hour.");
-    return ok(state, "You got the " + job.name + " job. A shift pays after tax, right when you finish.");
-  }
-
-  function workShift(state) {
-    const job = jobOf(state);
-    if (!job) return fail("You need a job before you can work a shift.");
-    if (state.hungry) return fail("You are too hungry to work. Buy food at the market.");
-    if (state.workedToday) return fail("You already worked today. Sleep at home to start a new day.");
-    if (state.day === 6) return fail("Shops and routes rest on Sunday. Sleep and come back Monday.");
-    if (state.shiftsThisWeek >= maxShifts(state)) {
-      return fail("You already worked all the shifts for this " + state.hours + "-time week.");
-    }
-    const gross = job.wage * job.shiftHours;
-    const tax = Math.round(gross * modeOf(state).taxRate);
-    const net = gross - tax;
-    state.cash += net;
-    state.shiftsThisWeek += 1;
-    state.workedToday = true;
-    state.lastPay = { job: job.name, hours: job.shiftHours, wage: job.wage, gross, tax, net };
-    log(state, "Paycheck: " + job.shiftHours + " hours at " + money(job.wage) + ". Gross " + money(gross) + ", tax " + money(tax) + ", take-home " + money(net) + ".");
-    return ok(state, "Paycheck deposited: " + money(net) + " take-home.");
-  }
-
-  function buyFood(state, method) {
-    const cost = modeOf(state).foodWeek;
-    const err = pay(state, cost, method, "Bought a week of groceries for " + money(cost) + ".");
-    if (err) return err;
-    state.foodWeeks += 1;
-    state.hungry = false;
-    return ok(state, "Groceries are in. That covers another week of food.");
-  }
-
-  function buySnack(state, method) {
-    const cost = modeOf(state).snack;
-    const err = pay(state, cost, method, "Bought a snack for " + money(cost) + ".");
-    if (err) return err;
-    return ok(state, "Snack bought. Fun now, less cash for bills later.");
+  function chargeCard(state, amount, reason) {
+    if (state.stage !== "adult") return fail("A credit card opens when you are an adult.");
+    if (!state.creditOpen) return fail("Open a credit card at the bank first.");
+    if (state.creditBalance + amount > state.creditLimit) return fail("That charge would pass the card limit of " + money(state.creditLimit) + ".");
+    state.creditBalance = roundCash(state.creditBalance + amount);
+    log(state, reason + " Card balance is now " + money(state.creditBalance) + ".");
+    return null;
   }
 
   function openCredit(state) {
+    if (state.stage !== "adult") return fail("Credit cards are an adult choice.");
     if (state.creditOpen) return fail("Your card is already open.");
     state.creditOpen = true;
     log(state, "Opened a credit card with a " + money(state.creditLimit) + " limit.");
-    return ok(state, "Card opened. Limit " + money(state.creditLimit) + ". Unpaid balances grow by interest.");
+    return ok(state, "Card opened. Limit " + money(state.creditLimit) + ".");
   }
 
   function payCard(state, amount) {
-    amount = Math.round(Number(amount));
+    amount = roundCash(Number(amount));
     if (!state.creditOpen) return fail("You do not have a card yet.");
     if (state.creditBalance <= 0) return fail("The card balance is already zero.");
-    if (!amount || amount < 1) return fail("Enter a payment of at least $1.");
+    if (!amount || amount < 0.01) return fail("Enter a payment.");
     if (amount > state.creditBalance) amount = state.creditBalance;
     const err = spendCash(state, amount, "Paid " + money(amount) + " toward the credit card.");
     if (err) return err;
-    state.creditBalance -= amount;
-    state.creditPaidThisMonth += amount;
+    state.creditBalance = roundCash(state.creditBalance - amount);
+    state.creditPaidThisMonth = roundCash(state.creditPaidThisMonth + amount);
     return ok(state, "Card payment done. You still owe " + money(state.creditBalance) + ".");
   }
 
   function moveSavings(state, amount, direction) {
-    amount = Math.round(Number(amount));
-    if (!amount || amount < 1) return fail("Enter an amount of at least $1.");
+    amount = roundCash(Number(amount));
+    if (!amount || amount < 0.01) return fail("Enter an amount.");
     if (direction === "in") {
       const err = spendCash(state, amount, "Moved " + money(amount) + " into savings.");
       if (err) return err;
-      state.savings += amount;
+      state.savings = roundCash(state.savings + amount);
     } else {
       if (state.savings < amount) return fail("Savings only holds " + money(state.savings) + ".");
-      state.savings -= amount;
-      state.cash += amount;
+      state.savings = roundCash(state.savings - amount);
+      state.cash = roundCash(state.cash + amount);
       log(state, "Moved " + money(amount) + " from savings to cash.");
     }
     return ok(state, direction === "in" ? "Saved " + money(amount) + "." : "Moved " + money(amount) + " back to cash.");
   }
 
   function chooseHousing(state, housingId) {
+    if (state.stage !== "adult") return fail("Moving, buying, and building open when you are 18.");
     const home = Data.HOUSING[state.mode].find((h) => h.id === housingId);
     if (!home) return fail("That home is not available.");
+    if (home.kind === "built") return fail("Build that house at the Builder Yard.");
     if (state.housingId === home.id) return fail("You already live there.");
-    if (home.moveIn) {
-      const err = spendCash(state, home.moveIn, "Paid " + money(home.moveIn) + " to move into " + home.name + ".");
+    const cost = home.kind === "buy" ? home.price : home.kind === "rent" ? home.monthly : 0;
+    if (cost) {
+      const err = spendCash(state, cost, (home.kind === "buy" ? "Bought " : "Moved into ") + home.name + " for " + money(cost) + ".");
       if (err) return err;
     }
     state.housingId = home.id;
     state.unpaidRent = 0;
-    log(state, "Moved to " + home.name + ".");
-    return ok(state, "You now live at " + home.name + ". Look for the home flag in town.");
+    log(state, "Now living at " + home.name + ".");
+    return ok(state, "You now live at " + home.name + ".");
+  }
+
+  function buildHouse(state) {
+    if (state.stage !== "adult") return fail("Building a house is an adult choice.");
+    const home = Data.HOUSING[state.mode].find((h) => h.id === "built");
+    if (state.notices.includes("built-house")) return fail("You already built your house.");
+    const err = spendCash(state, home.price, "Paid " + money(home.price) + " to build a house.");
+    if (err) return err;
+    state.notices.push("built-house");
+    state.housingId = "built";
+    log(state, "Built a house on the empty lot.");
+    return ok(state, "Your house is built. The lot in town now shows it.");
   }
 
   function setTransit(state, transit) {
     const mode = modeOf(state);
     if (transit === "walk") {
       state.transit = "walk";
-      return ok(state, "You will walk. It is free, and the town is small.");
+      return ok(state, "You will walk.");
     }
     if (transit === "bike") {
-      if (state.mode !== "easy") return fail("Bikes are the Easy Street starter ride.");
+      if (state.mode !== "easy") return fail("The used bike is the Easy Street ride.");
       if (!state.ownsBike) {
         const err = spendCash(state, mode.bikePrice, "Bought a used bike for " + money(mode.bikePrice) + ".");
         if (err) return err;
         state.ownsBike = true;
       }
       state.transit = "bike";
-      return ok(state, "You ride a bike now. No monthly fare.");
+      return ok(state, "You ride a bike. No monthly fare.");
     }
     if (transit === "bus") {
+      if (state.stage === "child") return fail("A bus pass is a teen and adult cost.");
       state.transit = "bus";
-      log(state, "Chose the bus. The pass is part of monthly costs.");
       return ok(state, "Bus pass chosen. It shows up in monthly costs.");
     }
     if (transit === "car") {
-      if (!state.notices.includes("owns-car")) return fail("Buy the car first, with cash or a loan.");
+      if (!state.notices.includes("owns-car")) return fail("Buy the car first.");
       state.transit = "car";
-      return ok(state, "You will drive. The car stays parked by your home.");
+      return ok(state, "You will drive.");
     }
-    return fail("Pick walk, bike, bus, or car.");
+    return fail("Pick a way to get around.");
   }
 
-  function buyCar(state, how) {
-    const mode = modeOf(state);
+  function buyCar(state, carId, how) {
+    if (state.stage !== "adult") return fail("A car is an adult purchase.");
+    const car = Data.CARS[state.mode].find((item) => item.id === carId);
+    if (!car) return fail("That car is not on the lot.");
     if (state.notices.includes("owns-car")) return fail("You already own a car.");
     if (how === "cash") {
-      const err = spendCash(state, mode.carPrice, "Bought a used car for " + money(mode.carPrice) + " cash.");
+      const err = spendCash(state, car.price, "Bought a " + car.name + " for " + money(car.price) + ".");
       if (err) return err;
-      state.carLoan = 0;
-      state.carPaymentLeft = 0;
     } else if (how === "loan") {
-      const err = spendCash(state, mode.carDown, "Paid " + money(mode.carDown) + " down on a car loan.");
+      const err = spendCash(state, car.down, "Paid " + money(car.down) + " down on a " + car.name + ".");
       if (err) return err;
-      state.carLoan = mode.carPrice - mode.carDown;
-      state.carPaymentLeft = mode.carMonths;
-      log(state, "Car loan started. You owe " + money(state.carLoan) + ".");
-    } else {
-      return fail("Pay cash or use the loan.");
-    }
+      state.carLoan = car.price - car.down;
+      state.carPaymentLeft = car.months;
+    } else return fail("Pay cash or use the loan.");
+    state.carId = car.id;
     state.notices.push("owns-car");
     state.transit = "car";
-    return ok(state, "The car is yours. Gas, and insurance if you buy it, now join the monthly costs.");
+    return ok(state, car.name + " is yours. Gas is " + money(car.gas) + " a month, and insurance is " + money(car.insurance) + " if you buy it.");
   }
 
   function setInsurance(state, kind, on) {
+    if (state.stage === "child") return fail("Insurance choices open later.");
     if (kind === "health") {
       state.healthInsured = !!on;
-      log(state, on ? "Started health insurance." : "Dropped health insurance.");
-      return ok(state, on ? "Health insurance is on. A monthly cost, and it protects you from a big bill." : "Health insurance is off. A surprise bill can hit harder.");
+      return ok(state, on ? "Health insurance is on." : "Health insurance is off.");
     }
     if (kind === "car") {
-      if (!state.notices.includes("owns-car")) return fail("You need a car before car insurance matters.");
+      if (!state.notices.includes("owns-car")) return fail("You need a car first.");
       state.carInsured = !!on;
-      log(state, on ? "Started car insurance." : "Dropped car insurance.");
-      return ok(state, on ? "Car insurance is on." : "Car insurance is off. A crash would be expensive.");
+      return ok(state, on ? "Car insurance is on." : "Car insurance is off.");
     }
     return fail("Unknown insurance.");
   }
@@ -336,19 +433,19 @@
   function startCourse(state, courseId) {
     const course = modeOf(state).courses[courseId];
     if (!course) return fail("That course is not offered.");
+    if (stageRank(state.stage) < stageRank(course.stage)) return fail("That course opens at a later age.");
     if (state.skills.includes(course.unlocks)) return fail("You already finished that training.");
     if (state.courseId) return fail("Finish the course you already started.");
     const err = spendCash(state, course.cost, "Paid " + money(course.cost) + " for " + course.name + ".");
     if (err) return err;
     state.courseId = course.id;
     state.courseSessions = 0;
-    return ok(state, "Enrolled in " + course.name + ". Come back and study " + course.sessions + " times.");
+    return ok(state, "Enrolled in " + course.name + ".");
   }
 
   function study(state) {
     if (!state.courseId) return fail("Enroll in a course first.");
     if (state.studiedToday) return fail("You already studied today.");
-    if (state.hungry) return fail("Eat first. Study can wait until you have food.");
     const course = modeOf(state).courses[state.courseId];
     state.courseSessions += 1;
     state.studiedToday = true;
@@ -356,132 +453,123 @@
       state.skills.push(course.unlocks);
       state.courseId = null;
       state.courseSessions = 0;
-      log(state, "Finished " + course.name + ". New jobs can hire you.");
-      return ok(state, "Course finished. Better jobs are open.");
+      log(state, "Finished " + course.name + ".");
+      return ok(state, "Course finished. A better job can hire you.");
     }
-    log(state, "Studied " + course.name + " (" + state.courseSessions + "/" + course.sessions + ").");
-    return ok(state, "Study session done. " + (course.sessions - state.courseSessions) + " left.");
+    return ok(state, "Study session done.");
   }
 
-  function welcomeChild(state) {
-    if (state.hasChild) return fail("A child is already part of this household.");
-    if (state.month < 3) return fail("This choice opens in month 3, after you have a little footing.");
-    state.hasChild = true;
-    log(state, "A child joined the household. Monthly costs went up.");
-    return ok(state, "Your household grew. Child care is now a monthly cost, and the stroller shows up at home.");
+  function tradeStock(state, symbol, dollars, side, quote) {
+    if (state.stage === "child") return fail("Investing opens when you are a teen.");
+    if (!quote || !quote.ok || !(quote.price > 0)) return fail("No real quote is available for " + symbol + ". The trade was not made.");
+    dollars = roundCash(Number(dollars));
+    if (!dollars || dollars < 1) return fail("Enter at least $1.");
+    if (side === "buy") {
+      const err = spendCash(state, dollars, "Bought " + money(dollars) + " of " + symbol + " at " + money(quote.price) + " a share.");
+      if (err) return err;
+      const shares = dollars / quote.price;
+      state.holdings[symbol] = (state.holdings[symbol] || 0) + shares;
+      state.invested = roundCash(state.invested + dollars);
+      return ok(state, "Bought " + shares.toFixed(4) + " shares of " + symbol + " at the quoted price " + money(quote.price) + ".");
+    }
+    if (side === "sell") {
+      const shares = state.holdings[symbol] || 0;
+      if (shares <= 0) return fail("You do not own " + symbol + ".");
+      const value = roundCash(shares * quote.price);
+      const sellValue = Math.min(dollars, value);
+      const sellShares = sellValue / quote.price;
+      state.holdings[symbol] = Math.max(0, shares - sellShares);
+      if (state.holdings[symbol] < 0.0000001) delete state.holdings[symbol];
+      state.cash = roundCash(state.cash + sellValue);
+      log(state, "Sold " + money(sellValue) + " of " + symbol + " at " + money(quote.price) + " a share.");
+      return ok(state, "Sold " + money(sellValue) + " of " + symbol + " at the quoted price.");
+    }
+    return fail("Choose buy or sell.");
   }
 
   function billTotalDue(state) {
-    if (state.billsPaidMonth === state.month) return 0;
+    if (state.stage !== "adult") return state.unpaidBills + state.unpaidRent;
+    if (state.billsPaidMonth === state.month) return state.unpaidBills + state.unpaidRent;
     const mode = modeOf(state);
     const home = housingOf(state);
     let total = state.unpaidBills + state.unpaidRent;
-    if (home && home.monthly) total += home.monthly;
-    total += mode.phone + mode.utilities;
-    if (state.transit === "bus") total += mode.busPass;
-    if (state.transit === "car") {
-      total += mode.gas;
-      if (state.carPaymentLeft > 0) total += mode.carPayment;
-      if (state.carInsured) total += mode.carInsurance;
+    if (home) {
+      if (home.kind === "family") total += mode.familyShare;
+      else total += home.monthly;
     }
-    if (state.healthInsured) total += mode.healthInsurance;
+    total += mode.utilities + (mode.phone.adult || 0);
+    if (state.transit === "bus") total += mode.busPass;
+    const car = carOf(state);
+    if (state.transit === "car" && car) {
+      total += car.gas;
+      if (state.carPaymentLeft > 0) total += car.payment;
+      if (state.carInsured) total += car.insurance;
+    }
     if (state.hasChild) total += mode.childCost;
-    return total;
+    if (state.healthInsured) total += mode.healthInsurance;
+    return roundCash(total);
   }
 
   function payBills(state) {
-    if (state.billsPaidMonth === state.month && state.unpaidBills === 0 && state.unpaidRent === 0) {
-      return fail("This month's bills are already paid.");
-    }
     const due = billTotalDue(state);
     if (due <= 0) return fail("Nothing is due right now.");
-    if (state.cash < due) {
-      return fail("Bills due are " + money(due) + ". You have " + money(state.cash) + ". Earn more, use savings, or the month will close short.");
-    }
-    const home = housingOf(state);
-    state.cash -= due;
+    if (state.cash < due) return fail("Bills due are " + money(due) + ". You have " + money(state.cash) + ".");
+    state.cash = roundCash(state.cash - due);
     if (state.transit === "car" && state.carPaymentLeft > 0) {
       const pays = 1 + (state.missedCarPays || 0);
       for (let i = 0; i < pays && state.carPaymentLeft > 0; i++) {
-        const payAmt = Math.min(modeOf(state).carPayment, state.carLoan);
+        const car = carOf(state);
+        const payAmt = Math.min(car ? car.payment : 0, state.carLoan);
         state.carLoan = Math.max(0, state.carLoan - payAmt);
         state.carPaymentLeft -= 1;
       }
       state.missedCarPays = 0;
-      if (state.carPaymentLeft === 0) state.carLoan = 0;
     }
     state.unpaidBills = 0;
     state.unpaidRent = 0;
     state.billsPaidMonth = state.month;
-    log(state, "Paid " + money(due) + " in bills" + (home ? " for " + home.name : "") + ".");
-    return ok(state, "Bills paid: " + money(due) + ". Cash left: " + money(state.cash) + ".");
-  }
-
-  function applyInterest(state) {
-    if (!state.creditOpen || state.creditBalance <= 0) return 0;
-    const interest = Math.max(1, Math.round(state.creditBalance * (state.apr / 12)));
-    state.creditBalance += interest;
-    log(state, "Card interest added " + money(interest) + ". Balance " + money(state.creditBalance) + ".");
-    return interest;
+    log(state, "Paid " + money(due) + " in bills.");
+    return ok(state, "Bills paid: " + money(due) + ".");
   }
 
   function closeMonth(state) {
     const notes = [];
-    if (state.billsPaidMonth !== state.month) {
+    if (state.stage === "adult" && state.billsPaidMonth !== state.month) {
       const due = billTotalDue(state);
-      const home = housingOf(state);
-      const currentRent = home && home.monthly ? home.monthly : 0;
-      const rentPortion = state.unpaidRent + currentRent;
-      state.unpaidRent = rentPortion;
-      state.unpaidBills = Math.max(0, due - rentPortion) + modeOf(state).lateFee;
-      notes.push("Bills were not paid. Late fee " + money(modeOf(state).lateFee) + ". Unpaid rent and bills are now debt.");
+      state.unpaidRent = due;
+      state.unpaidBills = modeOf(state).lateFee;
+      notes.push("Adult bills were unpaid. They are now debt, plus a late fee.");
       log(state, notes[notes.length - 1]);
-      if (state.transit === "car" && state.carPaymentLeft > 0) state.missedCarPays = (state.missedCarPays || 0) + 1;
-      if (modeOf(state).familyBailout && !state.bailoutUsed && state.unpaidRent > 0) {
-        state.bailoutUsed = true;
-        state.unpaidRent = 0;
-        notes.push("Family covered the missed household share once. That help will not repeat.");
-        log(state, notes[notes.length - 1]);
+    }
+    if (state.stage !== "adult") {
+      const phone = modeOf(state).phone[state.stage] || 0;
+      if (phone && state.billsPaidMonth !== state.month) {
+        if (state.cash >= phone) {
+          state.cash = roundCash(state.cash - phone);
+          notes.push("Phone bill paid: " + money(phone) + ".");
+        } else {
+          state.unpaidBills += phone;
+          notes.push("Phone bill went unpaid and became debt.");
+        }
       }
     }
-
     const min = minimumPayment(state);
     if (state.creditOpen && state.creditBalance > 0 && state.creditPaidThisMonth < min) {
-      const fee = modeOf(state).lateFee;
-      state.creditBalance += fee;
-      notes.push("Card minimum was missed. Late fee " + money(fee) + " added to the balance.");
-      log(state, notes[notes.length - 1]);
+      state.creditBalance = roundCash(state.creditBalance + modeOf(state).lateFee);
+      notes.push("Card minimum missed. Late fee added.");
     }
-
-    const interest = applyInterest(state);
-    if (interest) notes.push("Interest added " + money(interest) + " to the card.");
-
+    if (state.creditOpen && state.creditBalance > 0) {
+      const interest = Math.max(0.01, roundCash(state.creditBalance * (state.apr / 12)));
+      state.creditBalance = roundCash(state.creditBalance + interest);
+      notes.push("Card interest added " + money(interest) + ".");
+    }
     if (state.savings > 0) {
-      const gain = Math.max(0, Math.round(state.savings * 0.005));
-      if (gain) {
-        state.savings += gain;
+      const gain = roundCash(state.savings * 0.005);
+      if (gain >= 0.01) {
+        state.savings = roundCash(state.savings + gain);
         notes.push("Savings earned " + money(gain) + ".");
-        log(state, "Savings interest " + money(gain) + ".");
       }
     }
-
-    // Hard-mode surprise: uninsured car or health can create a bill.
-    if (state.mode === "hard" && state.month % 3 === 0) {
-      if (state.transit === "car" && !state.carInsured) {
-        state.unpaidBills += 180;
-        notes.push("An uninsured car repair added $180 to what you owe.");
-        log(state, notes[notes.length - 1]);
-      } else if (!state.healthInsured) {
-        state.unpaidBills += 120;
-        notes.push("A clinic visit without insurance added $120 to what you owe.");
-        log(state, notes[notes.length - 1]);
-      }
-    } else if (state.mode === "easy" && !state.healthInsured && state.month % 3 === 0) {
-      state.unpaidBills += 25;
-      notes.push("A small clinic bill of $25 arrived because health insurance was off.");
-      log(state, notes[notes.length - 1]);
-    }
-
     state.creditPaidThisMonth = 0;
     state.monthsFinished = state.month;
     state.month += 1;
@@ -493,88 +581,55 @@
     const notes = [];
     state.workedToday = false;
     state.studiedToday = false;
+    state.attendedToday = false;
+    state.choresToday = false;
     state.day += 1;
-
     if (state.day > 6) {
       state.day = 0;
       state.week += 1;
       state.shiftsThisWeek = 0;
-      const home = housingOf(state);
-
-      if (state.foodWeeks > 0) {
-        state.foodWeeks -= 1;
-        state.hungry = state.foodWeeks <= 0;
-        if (state.hungry) notes.push("The food ran out. Buy groceries before the next work shift.");
-      } else {
-        state.hungry = true;
-        notes.push("Still no food at home.");
-      }
-
-      if (home && home.weekly) {
-        if (state.cash >= home.weekly) {
-          state.cash -= home.weekly;
-          log(state, "Paid hostel " + money(home.weekly) + " for the week.");
-          notes.push("Hostel week paid: " + money(home.weekly) + ".");
-        } else {
-          state.unpaidBills += home.weekly + modeOf(state).lateFee;
-          notes.push("Could not pay the hostel. The unpaid week became debt.");
-          log(state, notes[notes.length - 1]);
-        }
-      }
-
       if ((state.week - 1) % 4 === 0 && state.week > 1) {
-        const monthNotes = closeMonth(state);
-        notes.push.apply(notes, monthNotes);
-        notes.push("A new month started. Pay this month's bills at home or the bank.");
+        notes.push.apply(notes, closeMonth(state));
+        notes.push("A new month started.");
       }
     }
-
+    if (state.foodDays > 0) {
+      state.foodDays -= 1;
+      state.hungry = state.foodDays <= 0;
+      if (state.hungry) notes.push("Food ran out. Buy a meal before school or work.");
+    } else {
+      state.hungry = true;
+      notes.push("Still no food at home.");
+    }
     if (!notes.length) notes.push("You slept. It is " + Data.DAYS[state.day] + ".");
     return ok(state, notes.join(" "));
   }
 
-  function checkInReady(state) {
-    return state.monthsFinished >= modeOf(state).monthsToCheckIn;
-  }
-
-  function checkInReport(state) {
+  function checkInReport(state, quotes) {
     const mode = modeOf(state);
     const home = housingOf(state);
-    const job = jobOf(state);
+    const port = portfolioValue(state, quotes);
     const goals = [
-      { label: "A place to live", pass: !!home && home.id !== "hostel" },
-      { label: "A job or finished training", pass: !!job || state.skills.length > 0 },
-      { label: "Rent and bills not left unpaid", pass: state.unpaidRent === 0 && state.unpaidBills === 0 },
-      { label: "Card within its limit", pass: !state.creditOpen || state.creditBalance <= state.creditLimit },
+      { label: "Grew up from childhood", pass: state.stage !== "child" },
+      { label: "Went to school", pass: state.schoolDays >= 5 },
+      { label: "Has a teen or adult job, or finished training", pass: !!state.jobId || state.skills.length > 0 || state.stage === "child" },
       { label: "Savings of at least " + money(mode.savingsGoal), pass: state.savings >= mode.savingsGoal },
+      { label: "Looked at investing", pass: state.stage === "child" || state.invested > 0 || Object.keys(state.holdings).length > 0 },
       { label: "Food at home", pass: !state.hungry },
     ];
     const passed = goals.filter((g) => g.pass).length;
-    let title = "Getting by";
-    if (passed >= 6) title = "Steady life";
-    else if (passed <= 3) title = "Rough stretch";
     return {
-      title,
+      title: passed >= 5 ? "Steady life" : passed <= 3 ? "Rough stretch" : "Getting by",
       passed,
       goals,
       cash: state.cash,
       savings: state.savings,
       debt: debtOf(state),
-      netWorth: netWorth(state),
+      portfolio: port,
       housing: home ? home.name : "None",
-      job: job ? job.name : "No job",
-      monthCosts: monthlyCosts(state).total,
-    };
-  }
-
-  function snapshot(state) {
-    return {
-      cash: state.cash,
-      savings: state.savings,
-      creditBalance: state.creditBalance,
-      debt: debtOf(state),
-      monthlyCosts: monthlyCosts(state).total,
-      netWorth: netWorth(state),
+      job: jobOf(state) ? jobOf(state).name : "No job",
+      age: state.age,
+      stage: state.stage,
     };
   }
 
@@ -584,32 +639,36 @@
     modeOf,
     housingOf,
     jobOf,
-    courseList,
+    carOf,
+    foodOf,
     maxShifts,
     debtOf,
+    portfolioValue,
     netWorth,
     monthlyCosts,
     minimumPayment,
     billTotalDue,
+    attendSchool,
+    doChores,
+    growUp,
     takeJob,
     setHours,
     workShift,
-    buyFood,
-    buySnack,
+    buyMeal,
+    welcomeChild,
     openCredit,
     payCard,
     moveSavings,
     chooseHousing,
+    buildHouse,
     setTransit,
     buyCar,
     setInsurance,
     startCourse,
     study,
-    welcomeChild,
+    tradeStock,
     payBills,
     sleep,
-    checkInReady,
     checkInReport,
-    snapshot,
   };
 })(typeof window !== "undefined" ? window : globalThis);

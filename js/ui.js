@@ -20,13 +20,13 @@
     return btn;
   }
 
-  function payButtons(state, onPay) {
+  function payButtons(state, onPay, testid) {
     const row = document.createElement("div");
     row.className = "row-actions";
     const cash = document.createElement("button");
     cash.type = "button";
     cash.textContent = "Pay with cash";
-    cash.dataset.testid = "pay-cash";
+    cash.dataset.testid = testid || "pay-cash";
     cash.addEventListener("click", () => onPay("cash"));
     row.appendChild(cash);
     if (state.creditOpen) {
@@ -41,33 +41,20 @@
     return row;
   }
 
-  function renderMoney(state) {
+  function renderMoney(state, quotes) {
     const costs = Sim.monthlyCosts(state);
-    const min = Sim.minimumPayment(state);
-    const due = Sim.billTotalDue(state);
+    const port = Sim.portfolioValue(state, quotes);
     const box = document.createElement("div");
     box.className = "stack";
     box.innerHTML =
       '<div class="money-grid">' +
       "<div>Cash<br><b data-testid='money-cash'>" + Sim.money(state.cash) + "</b></div>" +
       "<div>Savings<br><b data-testid='money-savings'>" + Sim.money(state.savings) + "</b></div>" +
-      "<div>Card owed<br><b data-testid='money-card'>" + Sim.money(state.creditBalance) + "</b></div>" +
-      "<div>All debt<br><b data-testid='money-debt'>" + Sim.money(Sim.debtOf(state)) + "</b></div>" +
-      "<div>Net worth<br><b>" + Sim.money(Sim.netWorth(state)) + "</b></div>" +
+      "<div>Debt<br><b data-testid='money-debt'>" + Sim.money(Sim.debtOf(state)) + "</b></div>" +
+      "<div>Investments<br><b data-testid='money-invest'>" + (port.missing ? "Quote needed" : Sim.money(port.value)) + "</b></div>" +
+      "<div>Age<br><b>" + state.age + " · " + state.stage + "</b></div>" +
       "<div>Month costs<br><b data-testid='money-costs'>" + Sim.money(costs.total) + "</b></div>" +
       "</div>";
-    const dueNote = document.createElement("p");
-    dueNote.className = due ? "warn" : "note";
-    dueNote.dataset.testid = "bills-due";
-    dueNote.textContent = due
-      ? "Bills still due this month: " + Sim.money(due) + ". Pay them at home or the bank."
-      : "This month's bills are paid.";
-    box.appendChild(dueNote);
-    if (state.creditOpen) {
-      const card = document.createElement("p");
-      card.textContent = "Card limit " + Sim.money(state.creditLimit) + ". APR " + Math.round(state.apr * 100) + "%. Minimum payment now " + Sim.money(min) + ".";
-      box.appendChild(card);
-    }
     costs.lines.forEach((line) => {
       const row = document.createElement("div");
       row.className = "bill-row";
@@ -76,13 +63,6 @@
       row.querySelector("b").textContent = Sim.money(line.amount);
       box.appendChild(row);
     });
-    if (state.lastPay) {
-      const stub = document.createElement("p");
-      stub.className = "note";
-      stub.dataset.testid = "pay-stub";
-      stub.textContent = "Last paycheck: " + state.lastPay.hours + " hours at " + Sim.money(state.lastPay.wage) + ", tax " + Sim.money(state.lastPay.tax) + ", take-home " + Sim.money(state.lastPay.net) + ".";
-      box.appendChild(stub);
-    }
     const list = document.createElement("ol");
     list.className = "ledger";
     state.ledger.slice(0, 8).forEach((item) => {
@@ -98,215 +78,241 @@
     const home = Sim.housingOf(state);
     const wrap = document.createElement("div");
     wrap.className = "stack";
-    wrap.appendChild(el("<p>You live at <b>" + home.name + "</b>. Sleep here to move the day forward. Weeks end on Sunday night, and every 4 weeks a new month begins.</p>"));
-    if (state.hungry) wrap.appendChild(el('<p class="warn">The cupboard is empty. Buy food at the Corner Market before you work.</p>'));
-    else wrap.appendChild(el('<p class="note">Food on hand: about ' + state.foodWeeks + " week" + (state.foodWeeks === 1 ? "" : "s") + ".</p>"));
-    wrap.appendChild(button("Sleep until morning", "Advance one day. Sunday night closes the week.", () => act("sleep"), "sleep"));
-    wrap.appendChild(button("Pay this month's bills", Sim.money(Sim.billTotalDue(state)) + " due if unpaid.", () => act("payBills"), "pay-bills"));
-    wrap.appendChild(button("Open money details", "Cash, savings, debt, and monthly costs.", () => act("money"), "home-money"));
-    if (state.month >= 3 && !state.hasChild) {
-      wrap.appendChild(button(
-        "Welcome a child",
-        "Adds " + Sim.money(Sim.modeOf(state).childCost) + " a month for care. This is a real household cost.",
-        () => act("child"),
-        "welcome-child"
-      ));
+    wrap.appendChild(el("<p>You are <b>" + state.age + "</b>, in your <b>" + state.stage + "</b> years. You live at " + home.name + ".</p>"));
+    if (state.hungry) wrap.appendChild(el('<p class="warn">No food at home. Buy groceries at the Corner Market.</p>'));
+    else wrap.appendChild(el('<p class="note">Food on hand: ' + state.foodDays + " day" + (state.foodDays === 1 ? "" : "s") + ".</p>"));
+    if (state.hasChild) wrap.appendChild(el('<p class="note">A child is part of this household. Care costs ' + Sim.money(Sim.modeOf(state).childCost) + ' a month, and one weekly shift is set aside.</p>'));
+    if (state.stage === "child") {
+      wrap.appendChild(button("Do today's chores", "Earn " + Sim.money(Sim.modeOf(state).allowance) + " allowance.", () => act("chores"), "do-chores"));
     }
-    Data.HOUSING[state.mode].forEach((option) => {
-      if (option.id === state.housingId) return;
-      wrap.appendChild(button(
-        "Move to " + option.name,
-        option.blurb + (option.moveIn ? " Move-in costs " + Sim.money(option.moveIn) + "." : ""),
-        () => act("house", option.id),
-        "move-" + option.id
-      ));
-    });
+    if (state.stage !== "adult") {
+      wrap.appendChild(button("Grow up", state.stage === "child" ? "Needs 5 school days and 2 chore days." : "Needs school days and teen effort.", () => act("grow"), "grow-up"));
+    }
+    wrap.appendChild(button("Sleep until morning", "Advance one day.", () => act("sleep"), "sleep"));
+    if (state.stage === "adult") wrap.appendChild(button("Pay this month's bills", Sim.money(Sim.billTotalDue(state)) + " due.", () => act("payBills"), "pay-bills"));
+    if (state.stage === "adult" && !state.hasChild) {
+      wrap.appendChild(button("Have a child", "Optional. Adds " + Sim.money(Sim.modeOf(state).childCost) + " a month and uses one work shift each week. You can keep playing without this.", () => act("child"), "welcome-child"));
+    }
+    wrap.appendChild(button("Open money details", "Cash, savings, debt, and investments.", () => act("money"), "home-money"));
     return wrap;
   }
 
-  function jobPanel(state, placeId, act) {
+  function schoolPanel(state, placeId, act) {
     const wrap = document.createElement("div");
     wrap.className = "stack";
-    const jobs = Data.JOBS[state.mode].filter((j) => j.place === placeId || (placeId === "hall" && j.id === "paper"));
-    const current = Sim.jobOf(state);
-    if (current) wrap.appendChild(el("<p>Current job: <b>" + current.name + "</b>, " + state.hours + "-time, " + state.shiftsThisWeek + "/" + Sim.maxShifts(state) + " shifts this week.</p>"));
-    else wrap.appendChild(el("<p>You do not have a job yet. Pick one you can do today, or train at school for better pay.</p>"));
-    wrap.appendChild(button("Work part-time", "Up to 3 shifts each week.", () => act("hours", "part"), "hours-part"));
-    wrap.appendChild(button("Work full-time", "Up to 5 shifts each week. More pay, fewer free days.", () => act("hours", "full"), "hours-full"));
-    jobs.forEach((job) => {
-      const locked = job.need && !state.skills.includes(job.need);
-      wrap.appendChild(button(
-        (state.jobId === job.id ? "Keep " : "Take ") + job.name,
-        locked ? "Locked until training is done. " + job.blurb : job.blurb + " Pays " + Sim.money(job.wage) + "/hour, " + job.shiftHours + " hours a shift.",
-        () => act("job", job.id),
-        "job-" + job.id
-      ));
-    });
-    if (current && (current.place === placeId || (placeId === "hall" && current.id === "paper"))) {
-      const gross = current.wage * current.shiftHours;
-      const tax = Math.round(gross * Sim.modeOf(state).taxRate);
-      wrap.appendChild(button(
-        "Work a shift",
-        "Take-home about " + Sim.money(gross - tax) + " after tax. One shift a day.",
-        () => act("work"),
-        "work-shift"
-      ));
-    }
-    return wrap;
-  }
-
-  function schoolPanel(state, act) {
-    const wrap = document.createElement("div");
-    wrap.className = "stack";
-    wrap.appendChild(el("<p>Maple School sells short courses. Training costs money now and can raise pay later.</p>"));
-    if (state.courseId) {
-      const course = Sim.modeOf(state).courses[state.courseId];
-      wrap.appendChild(el('<p class="note">Studying ' + course.name + ": " + state.courseSessions + "/" + course.sessions + " sessions.</p>"));
-      wrap.appendChild(button("Study today", "One session a day.", () => act("study"), "study"));
-    }
-    Sim.courseList(state).forEach((course) => {
-      const done = state.skills.includes(course.unlocks);
-      wrap.appendChild(button(
-        done ? course.name + " finished" : "Enroll: " + course.name,
-        done ? "This training is done." : Sim.money(course.cost) + " and " + course.sessions + " study visits.",
-        () => act("course", course.id),
-        "course-" + course.id
-      ));
-    });
-    return wrap;
-  }
-
-  function bankPanel(state, act) {
-    const wrap = document.createElement("div");
-    wrap.className = "stack";
-    wrap.appendChild(renderMoney(state));
-    wrap.appendChild(button("Pay this month's bills", Sim.money(Sim.billTotalDue(state)) + " due.", () => act("payBills"), "bank-pay-bills"));
-    if (!state.creditOpen) {
-      wrap.appendChild(button(
-        "Open a credit card",
-        "Limit " + Sim.money(state.creditLimit) + ". Interest is " + Math.round(state.apr * 100) + "% a year if you carry a balance.",
-        () => act("openCredit"),
-        "open-credit"
-      ));
+    if (placeId === "elementary") {
+      wrap.appendChild(el("<p>Maple Elementary is for childhood. Attend on weekdays. School days: " + state.schoolDays + ".</p>"));
+      if (state.stage !== "child") wrap.appendChild(el('<p class="note">You have finished elementary school.</p>'));
+      else wrap.appendChild(button("Attend school today", "A weekday school day.", () => act("school"), "attend-school"));
     } else {
-      const min = Sim.minimumPayment(state);
-      if (state.creditBalance > 0) {
-        wrap.appendChild(button("Pay card minimum", Sim.money(min), () => act("payCard", min), "pay-min"));
-        wrap.appendChild(button("Pay off the whole card", Sim.money(state.creditBalance), () => act("payCard", state.creditBalance), "pay-card-full"));
-      } else {
-        wrap.appendChild(el('<p class="note">The card balance is $0. Nothing to pay right now.</p>'));
-      }
-      const custom = el('<label>Pay another amount <input id="card-amount" data-testid="card-amount" type="number" min="1" value="20" /></label>');
-      wrap.appendChild(custom);
-      wrap.appendChild(button("Pay that card amount", "Uses cash. Lowers debt.", () => {
-        const input = document.getElementById("card-amount");
-        act("payCard", input ? input.value : 20);
-      }, "pay-card-custom"));
+      wrap.appendChild(el("<p>Maple High is for teen and adult learning. School days so far: " + state.schoolDays + ".</p>"));
+      if (state.stage === "child") wrap.appendChild(el('<p class="warn">High school opens when you turn 14.</p>'));
+      if (state.stage === "teen") wrap.appendChild(button("Attend high school today", "Teen school day.", () => act("school"), "attend-school"));
+      if (state.courseId) wrap.appendChild(button("Study today", "One session a day.", () => act("study"), "study"));
+      Object.values(Sim.modeOf(state).courses).forEach((course) => {
+        wrap.appendChild(button("Enroll: " + course.name, Sim.money(course.cost) + ", " + course.sessions + " visits. Opens at " + course.stage + ".", () => act("course", course.id), "course-" + course.id));
+      });
     }
-    wrap.appendChild(el('<label>Savings amount <input id="save-amount" data-testid="save-amount" type="number" min="1" value="20" /></label>'));
-    wrap.appendChild(button("Move cash to savings", "Savings are for later, and they earn a little.", () => {
-      const input = document.getElementById("save-amount");
-      act("save", input ? input.value : 20);
-    }, "save-cash"));
-    wrap.appendChild(button("Move savings to cash", "Use savings when a bill is due.", () => {
-      const input = document.getElementById("save-amount");
-      act("unsave", input ? input.value : 20);
-    }, "withdraw-savings"));
     return wrap;
   }
 
-  function storePanel(state, act) {
-    const mode = Sim.modeOf(state);
+  function jobsPanel(state, act) {
     const wrap = document.createElement("div");
     wrap.className = "stack";
-    wrap.appendChild(el("<p>A week of groceries costs " + Sim.money(mode.foodWeek) + ". A snack is " + Sim.money(mode.snack) + " and does not replace groceries.</p>"));
-    wrap.appendChild(el("<p>Pay for groceries</p>"));
-    wrap.appendChild(payButtons(state, (method) => act("food", method)));
-    wrap.appendChild(el("<p>Buy a snack</p>"));
-    wrap.appendChild(payButtons(state, (method) => act("snack", method)));
-    const jobs = jobPanel(state, "market", act);
-    wrap.appendChild(jobs);
+    wrap.appendChild(el("<p>Pick a career, then a job. Each card shows pay, training, and what a month of that pay can cover.</p>"));
+    if (state.stage === "child") wrap.appendChild(el('<p class="warn">Come back as a teen to take a job. Childhood money comes from chores.</p>'));
+    wrap.appendChild(button("Part-time hours", "Fewer shifts each week, less pay, more free days.", () => act("hours", "part"), "hours-part"));
+    wrap.appendChild(button("Full-time hours", "More shifts and more pay. Harder to fit with school or a child.", () => act("hours", "full"), "hours-full"));
+    const shifts = Math.max(1, Sim.maxShifts(state) || 3);
+    Data.CAREERS.forEach((career) => {
+      wrap.appendChild(el("<p><b>" + career.name + ".</b> " + career.blurb + "</p>"));
+      Data.JOBS[state.mode].filter((job) => job.career === career.id).forEach((job) => {
+        const weekPay = job.wage * job.shiftHours * shifts;
+        const monthPay = weekPay * 4;
+        const homeFood = Data.FOODS[state.mode].find((f) => f.id === "home").price[state.stage === "child" ? "teen" : state.stage] * 4;
+        const rent = Data.HOUSING[state.mode].find((h) => h.id === "cottage").monthly;
+        const card = el('<div class="choice-card"></div>');
+        card.appendChild(el("<b>" + job.name + "</b>"));
+        card.appendChild(el("<span class='chip'>" + Sim.money(job.wage) + "/hour · about " + Sim.money(monthPay) + "/month</span>"));
+        card.appendChild(el("<small>" + job.training + " Shift: " + job.shiftHours + " hours, before tax. Cottage rent is " + Sim.money(rent) + ". Home-cooked food for a month is about " + Sim.money(homeFood) + ".</small>"));
+        card.appendChild(button((state.jobId === job.id ? "Keep this job" : "Take this job"), job.blurb, () => act("job", job.id), "job-" + job.id));
+        wrap.appendChild(card);
+      });
+    });
+    return wrap;
+  }
+
+  function workplacePanel(state, placeId, act) {
+    const wrap = document.createElement("div");
+    wrap.className = "stack";
+    const job = Sim.jobOf(state);
+    if (placeId !== "market" || (job && job.place === "market")) {
+      wrap.appendChild(el("<p>Find jobs at the Job Board, then come here to work a shift.</p>"));
+      if (job && job.place === placeId) {
+        wrap.appendChild(button("Work a shift", job.name + ", " + job.shiftHours + " hours. Pays " + Sim.money(job.wage) + " an hour.", () => act("work"), "work-shift"));
+      } else {
+        wrap.appendChild(el('<p class="note">You are not hired here yet.</p>'));
+      }
+    }
+    if (placeId === "clinic") {
+      wrap.appendChild(button(state.healthInsured ? "Drop health insurance" : "Buy health insurance", Sim.money(Sim.modeOf(state).healthInsurance) + " a month. It is a cost that can prevent a bigger bill.", () => act("insure", { kind: "health", on: !state.healthInsured }), "toggle-health"));
+    }
+    if (placeId === "market") {
+      wrap.appendChild(el("<p>Choose what to eat. Price and how long it lasts are different. Home cooking is cheapest. Takeout costs more and runs out sooner. A snack is not a meal.</p>"));
+      Data.FOODS[state.mode].forEach((food) => {
+        const price = food.price[state.stage];
+        const card = el('<div class="choice-card"></div>');
+        card.appendChild(el("<b>" + food.name + "</b>"));
+        card.appendChild(el("<span class='chip'>" + Sim.money(price) + " · " + (food.days ? food.days + " days" : "not a meal") + "</span>"));
+        card.appendChild(el("<small>" + food.effect + "</small>"));
+        card.appendChild(payButtons(state, (method) => act("meal", { foodId: food.id, method }), "food-" + food.id));
+        wrap.appendChild(card);
+      });
+    }
+    return wrap;
+  }
+
+  function bankPanel(state, act, quotes) {
+    const wrap = document.createElement("div");
+    wrap.className = "stack";
+    wrap.appendChild(renderMoney(state, quotes));
+    if (state.stage === "adult") wrap.appendChild(button("Pay bills", Sim.money(Sim.billTotalDue(state)), () => act("payBills"), "bank-pay-bills"));
+    if (state.stage === "adult" && !state.creditOpen) {
+      wrap.appendChild(button("Open a credit card", "Limit " + Sim.money(state.creditLimit) + ". Interest if you carry a balance.", () => act("openCredit"), "open-credit"));
+    }
+    if (state.creditOpen && state.creditBalance > 0) {
+      wrap.appendChild(button("Pay off the card", Sim.money(state.creditBalance), () => act("payCard", state.creditBalance), "pay-card-full"));
+    }
+    wrap.appendChild(el('<label>Amount <input id="save-amount" data-testid="save-amount" type="number" min="1" value="5" /></label>'));
+    wrap.appendChild(button("Save", "Move cash to savings.", () => act("save", document.getElementById("save-amount").value), "save-cash"));
+    wrap.appendChild(button("Withdraw savings", "Move savings back to cash.", () => act("unsave", document.getElementById("save-amount").value), "withdraw-savings"));
+    return wrap;
+  }
+
+  function housingPanel(state, act) {
+    const wrap = document.createElement("div");
+    wrap.className = "stack";
+    wrap.appendChild(el("<p>The Housing Office lists places to rent or buy. Building happens at the Builder Yard. These choices open at 18.</p>"));
+    if (state.stage !== "adult") wrap.appendChild(el('<p class="warn">You can look now. You can sign when you are an adult.</p>'));
+    Data.HOUSING[state.mode].forEach((home) => {
+      if (home.kind === "built") return;
+      const price = home.kind === "buy" ? "Price " + Sim.money(home.price) : home.kind === "rent" ? "Rent " + Sim.money(home.monthly) + " a month" : "Family home";
+      wrap.appendChild(button(home.name, home.blurb + " " + price, () => act("house", home.id), "house-" + home.id));
+    });
+    return wrap;
+  }
+
+  function builderPanel(state, act) {
+    const home = Data.HOUSING[state.mode].find((h) => h.id === "built");
+    const wrap = document.createElement("div");
+    wrap.className = "stack";
+    wrap.appendChild(el("<p>The Builder Yard can put a small house on the empty lot. Cost: " + Sim.money(home.price) + ". After that you pay upkeep, not rent.</p>"));
+    wrap.appendChild(button("Build a house", state.stage === "adult" ? "Pay for materials and move in." : "Available at 18.", () => act("build"), "build-house"));
+    return wrap;
+  }
+
+  function brokerPanel(state, act, quoteState) {
+    const wrap = document.createElement("div");
+    wrap.className = "stack";
+    wrap.appendChild(el("<p>Pick a company and buy or sell with your cash. Prices come from a public market quote. The game does not invent a price.</p>"));
+    if (state.stage === "child") wrap.appendChild(el('<p class="warn">You can watch prices as a child. Buying opens at 14.</p>'));
+    const status = document.createElement("p");
+    status.dataset.testid = "quote-status";
+    if (!quoteState || quoteState.loading) status.textContent = "Fetching quotes…";
+    else if (!quoteState.ok) status.className = "warn", status.textContent = quoteState.error || "Quotes unavailable. Trading is paused.";
+    else status.className = "note", status.textContent = "Quotes from " + quoteState.source + ". Each row says Live or Delayed.";
+    wrap.appendChild(status);
+    wrap.appendChild(button("Refresh quotes", "Ask the market source again.", () => act("quotes"), "refresh-quotes"));
+    Data.STOCKS.forEach((stock) => {
+      const quote = quoteState && quoteState.quotes && quoteState.quotes[stock.symbol];
+      const row = document.createElement("div");
+      row.className = "quote-row";
+      row.dataset.testid = "quote-" + stock.symbol;
+      const shares = state.holdings[stock.symbol] || 0;
+      if (quote && quote.ok) {
+        row.innerHTML = "<strong></strong><span></span><small></small>";
+        row.querySelector("strong").textContent = quote.name + " (" + stock.symbol + ")";
+        row.querySelector("span").textContent = Sim.money(quote.price) + " · " + quote.timing + (quote.changePct ? " · " + quote.changePct : "");
+        row.querySelector("small").textContent = (quote.quoteTime ? quote.quoteTime + " · " : "") + "You own " + shares.toFixed(4) + " shares";
+      } else {
+        row.innerHTML = "<strong></strong><span class='warn'></span>";
+        row.querySelector("strong").textContent = stock.name + " (" + stock.symbol + ")";
+        row.querySelector("span").textContent = (quote && quote.error) || "Quote unavailable. No price shown.";
+      }
+      wrap.appendChild(row);
+    });
+    wrap.appendChild(el('<label>Ticker <input id="trade-symbol" data-testid="trade-symbol" value="AAPL" /></label>'));
+    wrap.appendChild(el('<label>Dollars <input id="trade-amount" data-testid="trade-amount" type="number" min="1" value="10" /></label>'));
+    wrap.appendChild(button("Buy with cash", "Uses the latest real quote. Fractional shares are allowed.", () => act("buyStock", { symbol: document.getElementById("trade-symbol").value, amount: document.getElementById("trade-amount").value }), "buy-stock"));
+    wrap.appendChild(button("Sell", "Sells up to that dollar value at the latest quote.", () => act("sellStock", { symbol: document.getElementById("trade-symbol").value, amount: document.getElementById("trade-amount").value }), "sell-stock"));
     return wrap;
   }
 
   function clinicPanel(state, act) {
-    const mode = Sim.modeOf(state);
     const wrap = document.createElement("div");
     wrap.className = "stack";
-    wrap.appendChild(el("<p>Insurance is a monthly cost that protects you from a bigger surprise bill.</p>"));
-    wrap.appendChild(button(
-      state.healthInsured ? "Drop health insurance" : "Buy health insurance",
-      Sim.money(mode.healthInsurance) + " each month.",
-      () => act("insure", { kind: "health", on: !state.healthInsured }),
-      "toggle-health"
-    ));
-    wrap.appendChild(button(
-      state.carInsured ? "Drop car insurance" : "Buy car insurance",
-      state.notices.includes("owns-car") ? Sim.money(mode.carInsurance) + " each month." : "Buy a car first.",
-      () => act("insure", { kind: "car", on: !state.carInsured }),
-      "toggle-car-ins"
-    ));
+    wrap.appendChild(button(state.healthInsured ? "Drop health insurance" : "Buy health insurance", Sim.money(Sim.modeOf(state).healthInsurance) + " a month.", () => act("insure", { kind: "health", on: !state.healthInsured }), "toggle-health"));
     return wrap;
   }
 
-  function lotPanel(state, act) {
+  function transitPanel(state, act) {
     const mode = Sim.modeOf(state);
     const wrap = document.createElement("div");
     wrap.className = "stack";
-    wrap.appendChild(el("<p>Getting around has a price. Walking is free. A bus pass is monthly. A car adds payment, gas, and insurance.</p>"));
-    wrap.appendChild(button("Walk", "No fare.", () => act("transit", "walk"), "transit-walk"));
-    if (state.mode === "easy") {
-      wrap.appendChild(button(state.ownsBike ? "Ride the bike" : "Buy a used bike", Sim.money(mode.bikePrice) + " once.", () => act("transit", "bike"), "transit-bike"));
-    }
-    wrap.appendChild(button("Use the bus", Sim.money(mode.busPass) + " a month.", () => act("transit", "bus"), "transit-bus"));
-    if (!state.notices.includes("owns-car")) {
-      wrap.appendChild(button("Buy a used car with cash", Sim.money(mode.carPrice) + ".", () => act("car", "cash"), "car-cash"));
-      wrap.appendChild(button("Finance a used car", Sim.money(mode.carDown) + " down, then " + Sim.money(mode.carPayment) + " a month. The rest is debt.", () => act("car", "loan"), "car-loan"));
-    } else {
-      wrap.appendChild(button("Drive the car", "Loan left: " + Sim.money(state.carLoan) + ".", () => act("transit", "car"), "transit-car"));
-    }
-    return wrap;
-  }
-
-  function hallPanel(state, act) {
-    const wrap = document.createElement("div");
-    wrap.className = "stack";
-    const mode = Sim.modeOf(state);
-    const report = Sim.checkInReport(state);
-    wrap.appendChild(el("<p>Goal: reach the month " + mode.monthsToCheckIn + " check-in with a home, a way to earn, bills in hand, and some savings.</p>"));
-    wrap.appendChild(el("<p>Months finished: " + state.monthsFinished + " of " + mode.monthsToCheckIn + ". Current standing: " + report.passed + " of " + report.goals.length + ".</p>"));
-    report.goals.forEach((g) => {
-      wrap.appendChild(el("<div class='bill-row'><span>" + g.label + "</span><b>" + (g.pass ? "Yes" : "Not yet") + "</b></div>"));
+    wrap.appendChild(el("<p>Walking is free. A bus pass is one monthly price. Cars differ in price, payment, gas, and insurance.</p>"));
+    wrap.appendChild(button("Walk", "Free. The town is large, so walking takes longer.", () => act("transit", "walk"), "transit-walk"));
+    if (state.mode === "easy") wrap.appendChild(button(state.ownsBike ? "Ride bike" : "Buy used bike", Sim.money(mode.bikePrice) + " once. No monthly fare.", () => act("transit", "bike"), "transit-bike"));
+    wrap.appendChild(button("Bus pass", Sim.money(mode.busPass) + " a month. Cheaper than owning a car.", () => act("transit", "bus"), "transit-bus"));
+    Data.CARS[state.mode].forEach((car) => {
+      const monthly = car.payment + car.gas + car.insurance;
+      const card = el('<div class="choice-card"></div>');
+      card.appendChild(el("<b>" + car.name + "</b>"));
+      card.appendChild(el("<span class='chip'>Cash " + Sim.money(car.price) + " · about " + Sim.money(monthly) + "/month financed and insured</span>"));
+      card.appendChild(el("<small>" + car.blurb + " Loan: " + Sim.money(car.down) + " down, then " + Sim.money(car.payment) + " a month for " + car.months + " months. Gas " + Sim.money(car.gas) + ". Insurance " + Sim.money(car.insurance) + ".</small>"));
+      if (state.stage === "adult" && !state.notices.includes("owns-car")) {
+        card.appendChild(button("Buy with cash", Sim.money(car.price), () => act("car", { id: car.id, how: "cash" }), "car-cash-" + car.id));
+        card.appendChild(button("Finance", Sim.money(car.down) + " down.", () => act("car", { id: car.id, how: "loan" }), "car-loan-" + car.id));
+      }
+      wrap.appendChild(card);
     });
-    if (state.mode === "easy") wrap.appendChild(jobPanel(state, "hall", act));
-    if (Sim.checkInReady(state)) {
-      wrap.appendChild(button("Open the life check-in", "See how this stretch of life went.", () => act("checkin"), "open-checkin"));
+    if (state.notices.includes("owns-car")) {
+      const car = Sim.carOf(state);
+      wrap.appendChild(el('<p class="note">You drive a ' + (car ? car.name : "car") + ". Gas is " + Sim.money(car ? car.gas : 0) + " a month. Insurance is " + Sim.money(car ? car.insurance : 0) + " a month if you turn it on.</p>"));
+      wrap.appendChild(button(state.carInsured ? "Drop car insurance" : "Buy car insurance", "A monthly cost tied to this car.", () => act("insure", { kind: "car", on: !state.carInsured }), "toggle-car-ins"));
     }
+    if (state.stage !== "adult") wrap.appendChild(el('<p class="warn">You can compare cars now. Buying opens at 18.</p>'));
     return wrap;
   }
 
-  function panelFor(placeId, state, act) {
+  function hallPanel(state, act, quotes) {
+    const wrap = document.createElement("div");
+    wrap.className = "stack";
+    const report = Sim.checkInReport(state, quotes);
+    wrap.appendChild(el("<p>Age " + state.age + ", " + state.stage + ". Goal: grow up, learn, earn, save, and choose investments.</p>"));
+    report.goals.forEach((g) => wrap.appendChild(el("<div class='bill-row'><span>" + g.label + "</span><b>" + (g.pass ? "Yes" : "Not yet") + "</b></div>")));
+    wrap.appendChild(button("Open life check-in", "See how this life is going.", () => act("checkin"), "open-checkin"));
+    return wrap;
+  }
+
+  function panelFor(placeId, state, act, quotes, quoteState) {
     const home = Sim.housingOf(state);
     if (home && home.building === placeId) return { kicker: "Home", title: home.name, body: homePanel(state, act) };
-    if (placeId === "school") return { kicker: "School", title: "Maple School", body: schoolPanel(state, act) };
-    if (placeId === "bank") return { kicker: "Bank", title: "Maple Bank", body: bankPanel(state, act) };
-    if (placeId === "market") return { kicker: "Store", title: "Corner Market", body: storePanel(state, act) };
-    if (placeId === "cafe" || placeId === "office") return { kicker: "Work", title: Data.PLACES[placeId].name, body: jobPanel(state, placeId, act) };
-    if (placeId === "clinic") return { kicker: "Insurance", title: "Health Desk", body: clinicPanel(state, act) };
-    if (placeId === "lot") return { kicker: "Getting around", title: "Transit & Motors", body: lotPanel(state, act) };
-    if (placeId === "hall") return { kicker: "Town", title: "Town Hall", body: hallPanel(state, act) };
-    if (["family", "room", "studio", "apartment", "house", "hostel"].includes(placeId)) {
+    if (placeId === "family" || placeId === "cottage" || placeId === "oak" || placeId === "built") {
       const wrap = document.createElement("div");
       wrap.className = "stack";
-      const option = Data.HOUSING[state.mode].find((h) => h.building === placeId);
-      if (!option) {
-        wrap.appendChild(el("<p>This home is not part of your current life stage. Try the homes marked for this mode.</p>"));
-      } else {
-        wrap.appendChild(el("<p>" + option.blurb + "</p>"));
-        wrap.appendChild(button("Move here", option.moveIn ? "Move-in " + Sim.money(option.moveIn) : "No move-in fee", () => act("house", option.id), "move-here"));
-      }
-      return { kicker: "Housing", title: Data.PLACES[placeId].name, body: wrap };
+      wrap.appendChild(el("<p>Housing choices are made at the Housing Office or the Builder Yard.</p>"));
+      return { kicker: "Home", title: Data.PLACES[placeId].name, body: wrap };
     }
+    if (placeId === "elementary" || placeId === "highschool") return { kicker: "School", title: Data.PLACES[placeId].name, body: schoolPanel(state, placeId, act) };
+    if (placeId === "jobs") return { kicker: "Work", title: "Job Board", body: jobsPanel(state, act) };
+    if (placeId === "cafe" || placeId === "market" || placeId === "office" || placeId === "clinic") return { kicker: placeId === "market" ? "Store" : "Work", title: Data.PLACES[placeId].name, body: workplacePanel(state, placeId, act) };
+    if (placeId === "bank") return { kicker: "Bank", title: "Maple Bank", body: bankPanel(state, act, quotes) };
+    if (placeId === "housing") return { kicker: "Housing", title: "Housing Office", body: housingPanel(state, act) };
+    if (placeId === "lotdev") return { kicker: "Build", title: "Builder Yard", body: builderPanel(state, act) };
+    if (placeId === "broker") return { kicker: "Invest", title: "Maple Brokerage", body: brokerPanel(state, act, quoteState) };
+    if (placeId === "clinic") return { kicker: "Health", title: "Health Desk", body: clinicPanel(state, act) };
+    if (placeId === "transit") return { kicker: "Travel", title: "Transit Stop", body: transitPanel(state, act) };
+    if (placeId === "hall") return { kicker: "Town", title: "Town Hall", body: hallPanel(state, act, quotes) };
     return { kicker: "Town", title: "Maple Street", body: el("<p>Nothing to do here.</p>") };
   }
 

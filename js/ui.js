@@ -81,6 +81,7 @@
     wrap.appendChild(el("<p>You are <b>" + state.age + "</b>, in your <b>" + state.stage + "</b> years. You live at " + home.name + ".</p>"));
     if (state.hungry) wrap.appendChild(el('<p class="warn">No food at home. Buy groceries at the Corner Market.</p>'));
     else wrap.appendChild(el('<p class="note">Food on hand: ' + state.foodDays + " day" + (state.foodDays === 1 ? "" : "s") + ".</p>"));
+    wrap.appendChild(el('<p class="note">Energy: ' + Math.round(state.energy == null ? 100 : state.energy) + ". Walking across town uses a lot of it. Rest here, or sleep to refill.</p>"));
     if (state.hasChild) wrap.appendChild(el('<p class="note">A child is part of this household. Care costs ' + Sim.money(Sim.modeOf(state).childCost) + ' a month, and one weekly shift is set aside.</p>'));
     if (state.stage === "child") {
       wrap.appendChild(button("Do today's chores", "Earn " + Sim.money(Sim.modeOf(state).allowance) + " allowance.", () => act("chores"), "do-chores"));
@@ -88,7 +89,8 @@
     if (state.stage !== "adult") {
       wrap.appendChild(button("Grow up", state.stage === "child" ? "Needs 5 school days and 2 chore days." : "Needs school days and teen effort.", () => act("grow"), "grow-up"));
     }
-    wrap.appendChild(button("Sleep until morning", "Advance one day.", () => act("sleep"), "sleep"));
+    wrap.appendChild(button("Rest a while", "Get back 40 energy. The day does not change.", () => act("rest"), "rest-home"));
+    wrap.appendChild(button("Sleep until morning", "Advance one day and refill energy.", () => act("sleep"), "sleep"));
     if (state.stage === "adult") wrap.appendChild(button("Pay this month's bills", Sim.money(Sim.billTotalDue(state)) + " due.", () => act("payBills"), "pay-bills"));
     if (state.stage === "adult" && !state.hasChild) {
       wrap.appendChild(button("Have a child", "Optional. Adds " + Sim.money(Sim.modeOf(state).childCost) + " a month and uses one work shift each week. You can keep playing without this.", () => act("child"), "welcome-child"));
@@ -255,14 +257,34 @@
     return wrap;
   }
 
+  function routeLine(fromId, toId, label) {
+    const Town = root.MapleTown;
+    if (!Town) return "";
+    const from = Town.BUILDINGS.find((b) => b.id === fromId);
+    const to = Town.BUILDINGS.find((b) => b.id === toId);
+    if (!from || !to) return "";
+    const a = Town.doorOf(from);
+    const b = Town.doorOf(to);
+    const pixels = Math.hypot(a.x - b.x, a.y - b.y);
+    const walk = Sim.travelEstimate(pixels, "walk");
+    const bike = Sim.travelEstimate(pixels, "bike");
+    const bus = Sim.travelEstimate(pixels, "bus");
+    const car = Sim.travelEstimate(pixels, "car");
+    return label + ": walk " + walk.minutes + " min and " + Math.round(walk.energy) + " energy; bike " + bike.minutes + " min / " + Math.round(bike.energy) + " energy; bus " + bus.minutes + " min / " + Math.round(bus.energy) + " energy; car " + car.minutes + " min / " + Math.round(car.energy) + " energy.";
+  }
+
   function transitPanel(state, act) {
     const mode = Sim.modeOf(state);
     const wrap = document.createElement("div");
     wrap.className = "stack";
-    wrap.appendChild(el("<p>Walking is free. A bus pass is one monthly price. Cars differ in price, payment, gas, and insurance.</p>"));
-    wrap.appendChild(button("Walk", "Free. The town is large, so walking takes longer.", () => act("transit", "walk"), "transit-walk"));
-    if (state.mode === "easy") wrap.appendChild(button(state.ownsBike ? "Ride bike" : "Buy used bike", Sim.money(mode.bikePrice) + " once. No monthly fare.", () => act("transit", "bike"), "transit-bike"));
-    wrap.appendChild(button("Bus pass", Sim.money(mode.busPass) + " a month. Cheaper than owning a car.", () => act("transit", "bus"), "transit-bus"));
+    wrap.appendChild(el("<p>The town is large. Walking is free, but it is slow and tiring. A bike, bus, or car saves time and energy getting to school, work, the store, and far places.</p>"));
+    wrap.appendChild(el('<p class="note" data-testid="travel-compare">' + routeLine("family", "elementary", "Home to Maple Elementary") + "</p>"));
+    wrap.appendChild(el('<p class="note">' + routeLine("family", "market", "Home to Corner Market") + "</p>"));
+    wrap.appendChild(el('<p class="note">' + routeLine("family", "office", "Home to Town Office") + "</p>"));
+    wrap.appendChild(el('<p class="note">' + routeLine("family", "transit", "Home to Transit Stop") + "</p>"));
+    wrap.appendChild(button("Walk", "Free. Slowest, and it uses the most energy.", () => act("transit", "walk"), "transit-walk"));
+    if (state.mode === "easy") wrap.appendChild(button(state.ownsBike ? "Ride bike" : "Buy used bike", Sim.money(mode.bikePrice) + " once. No monthly fare. Faster than walking.", () => act("transit", "bike"), "transit-bike"));
+    wrap.appendChild(button("Bus pass", Sim.money(mode.busPass) + " a month. Faster than walking, cheaper than owning a car.", () => act("transit", "bus"), "transit-bus"));
     Data.CARS[state.mode].forEach((car) => {
       const monthly = car.payment + car.gas + car.insurance;
       const card = el('<div class="choice-card"></div>');
@@ -281,6 +303,34 @@
       wrap.appendChild(button(state.carInsured ? "Drop car insurance" : "Buy car insurance", "A monthly cost tied to this car.", () => act("insure", { kind: "car", on: !state.carInsured }), "toggle-car-ins"));
     }
     if (state.stage !== "adult") wrap.appendChild(el('<p class="warn">You can compare cars now. Buying opens at 18.</p>'));
+    return wrap;
+  }
+
+  function travelPanel(state, act) {
+    const wrap = document.createElement("div");
+    wrap.className = "stack";
+    const costs = Sim.monthlyCosts(state);
+    wrap.appendChild(el("<p>Pick a vacation, or skip it. Each trip shows the price, whether it uses walking, a bike, the bus, or a car, and how that spend sits against bills and savings.</p>"));
+    wrap.appendChild(el('<p class="note" data-testid="vacation-budget">Cash ' + Sim.money(state.cash) + ". Savings " + Sim.money(state.savings) + ". This month's costs " + Sim.money(costs.total) + ". A vacation spends cash now. Bills and savings stay on the money screen.</p>"));
+    wrap.appendChild(button("Skip vacation", "Stay home. Cash and the calendar do not change.", () => act("skipVacation"), "skip-vacation"));
+    (Data.VACATIONS[state.mode] || []).forEach((trip) => {
+      const card = el('<div class="choice-card"></div>');
+      card.appendChild(el("<b>" + trip.name + "</b>"));
+      card.appendChild(el("<span class='chip'>" + trip.days + " day" + (trip.days === 1 ? "" : "s") + "</span>"));
+      card.appendChild(el("<small>" + trip.blurb + "</small>"));
+      Object.keys(trip.options).forEach((travel) => {
+        const option = trip.options[travel];
+        const left = Sim.money(Math.max(0, state.cash - option.price));
+        const ride = travel === "walk" ? "walking" : travel === "bike" ? "a bike" : travel === "bus" ? "the bus" : "a car";
+        card.appendChild(button(
+          "Go by " + ride + " · " + Sim.money(option.price),
+          option.note + " After this, cash would be about " + left + ". Savings stay " + Sim.money(state.savings) + ". Month costs stay " + Sim.money(costs.total) + ".",
+          () => act("vacation", { id: trip.id, travel: travel }),
+          "vacation-" + trip.id + "-" + travel
+        ));
+      });
+      wrap.appendChild(card);
+    });
     return wrap;
   }
 
@@ -312,6 +362,7 @@
     if (placeId === "broker") return { kicker: "Invest", title: "Maple Brokerage", body: brokerPanel(state, act, quoteState) };
     if (placeId === "clinic") return { kicker: "Health", title: "Health Desk", body: clinicPanel(state, act) };
     if (placeId === "transit") return { kicker: "Travel", title: "Transit Stop", body: transitPanel(state, act) };
+    if (placeId === "travel") return { kicker: "Vacation", title: "Travel Desk", body: travelPanel(state, act) };
     if (placeId === "hall") return { kicker: "Town", title: "Town Hall", body: hallPanel(state, act, quotes) };
     return { kicker: "Town", title: "Maple Street", body: el("<p>Nothing to do here.</p>") };
   }

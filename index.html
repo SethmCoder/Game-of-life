@@ -13,7 +13,7 @@
       <div class="title-card">
         <p class="eyebrow">A walkable money life</p>
         <h1>Maple Street</h1>
-        <p class="lede">Start as a child, grow up, and walk a larger town. Choose school, a career, what to eat, a home, a car, and whether to have a child. Stock prices come from real quotes.</p>
+        <p class="lede">Start as a child, grow up, and cross a large town. A guide shows the next decision: school, food, a job, a home, a car, investing, a vacation, and whether to have a child. Walking is slow and tiring, so a bike, bus, or car matters. Stock prices come from real quotes.</p>
         <div class="mode-grid">
           <button type="button" class="mode-card" data-mode="easy" data-testid="mode-easy">
             <strong>Easy Street</strong>
@@ -44,6 +44,9 @@
           <div><span>Debt</span><b id="hud-debt" data-testid="debt">$0</b></div>
           <div><span>Month costs</span><b id="hud-costs" data-testid="monthly-costs">$0</b></div>
           <div><span>Age</span><b id="hud-age" data-testid="age">10</b></div>
+          <div><span>Energy</span><b id="hud-energy" data-testid="energy">100</b></div>
+          <div><span>Going by</span><b id="hud-travel" data-testid="travel-mode">Walk</b></div>
+          <div><span>This trip</span><b id="hud-trip" data-testid="trip-cost">0 min</b></div>
         </div>
         <div class="hud-actions">
           <button type="button" id="btn-money" data-testid="open-money">Money</button>
@@ -52,6 +55,21 @@
         </div>
       </header>
 
+      <div class="play-body">
+      <aside id="guide" class="guide" data-testid="guide">
+        <p class="eyebrow" id="guide-kicker">Next decision</p>
+        <h2 id="guide-title">What will you do?</h2>
+        <p id="guide-why" class="guide-why"></p>
+        <p id="guide-place" class="note"></p>
+        <div id="guide-choices" class="stack"></div>
+        <div id="guide-result" class="guide-result" hidden data-testid="guide-result">
+          <p id="guide-result-title"></p>
+          <p id="guide-result-money" data-testid="guide-money"></p>
+          <p id="guide-result-time" data-testid="guide-time"></p>
+          <p id="guide-result-later" data-testid="guide-later"></p>
+          <button type="button" id="btn-guide-next" data-testid="guide-next">Next decision</button>
+        </div>
+      </aside>
       <div class="stage">
         <canvas id="town" width="960" height="600" data-testid="town-canvas" aria-label="Maple Street town map"></canvas>
         <div id="place-prompt" class="place-prompt" hidden>
@@ -67,6 +85,7 @@
             <button type="button" data-dir="right" aria-label="Walk right">▶</button>
           </div>
         </div>
+      </div>
       </div>
 
       <aside id="panel" class="panel" hidden data-testid="place-panel">
@@ -108,6 +127,7 @@
   <script src="js/sim.js"></script>
   <script src="js/town.js"></script>
   <script src="js/ui.js"></script>
+  <script src="js/guide.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

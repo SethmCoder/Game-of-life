@@ -6,12 +6,14 @@ const root = path.join(__dirname, "..");
 const ctx = { console, globalThis: {} };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-for (const file of ["js/data.js", "js/quotes.js", "js/sim.js"]) {
+for (const file of ["js/data.js", "js/quotes.js", "js/sim.js", "js/guide.js"]) {
   vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), ctx);
 }
 
 const Sim = ctx.MapleSim;
 const Quotes = ctx.MapleQuotes;
+const Data = ctx.MapleData;
+const Guide = ctx.MapleGuide;
 let failed = 0;
 function assert(cond, message) {
   if (!cond) {
@@ -22,6 +24,7 @@ function assert(cond, message) {
 
 const state = Sim.createGame("easy");
 assert(state.age === 10 && state.stage === "child", "starts as a child");
+assert(Guide.nextDecision(state, {}).id === "food", "a fresh child is guided to the food decision first");
 assert(!Sim.takeJob(state, "cafe").ok, "child cannot take a teen job");
 const childGoals = Sim.checkInReport(state, {}).goals;
 const jobGoal = childGoals.find((goal) => goal.label.indexOf("teen or adult job") >= 0);
@@ -34,6 +37,7 @@ const snackState = Sim.createGame("easy");
 assert(Sim.buyMeal(snackState, "snack", "cash").ok && snackState.foodDays === 0 && snackState.hungry, "a snack does not put food at home");
 assert(!Sim.checkInReport(snackState, {}).goals.find((goal) => goal.label === "Food at home").pass, "a snack does not mark food at home as done");
 assert(Sim.buyMeal(state, "home", "cash").ok && state.foodDays > 0, "buying a meal puts food at home");
+assert(Guide.nextDecision(state, {}).id === "school", "after food, the guide asks about school");
 assert(Sim.checkInReport(state, {}).goals.find((goal) => goal.label === "Food at home").pass, "food at home counts only after a meal is bought");
 assert(!Sim.tradeStock(state, "AAPL", 10, "buy", { ok: true, price: 100 }).ok, "child cannot buy stock");
 
@@ -94,6 +98,32 @@ assert(Sim.maxShifts(state) === 5, "full-time adult week is 5 shifts before a ch
 assert(Sim.welcomeChild(state).ok && state.hasChild, "having a child is optional and recorded");
 assert(Sim.maxShifts(state) === 4, "a child reduces full-time adult shifts from 5 to 4");
 assert(Sim.monthlyCosts(state).lines.some((line) => line.label === "Child care" && line.amount === 35), "child care appears in monthly costs");
+
+const walkTrip = Sim.travelEstimate(96 * 32, "walk");
+const carTrip = Sim.travelEstimate(96 * 32, "car");
+assert(walkTrip.minutes > carTrip.minutes && walkTrip.energy > carTrip.energy, "walking a long route costs more time and energy than driving");
+const energyState = Sim.createGame("easy");
+Sim.applyTravel(energyState, 40 * 32, "walk");
+const walkEnergy = energyState.energy;
+energyState.energy = 100;
+Sim.applyTravel(energyState, 40 * 32, "car");
+assert(walkEnergy < energyState.energy, "the same walk uses more energy than the same drive");
+const stepState = Sim.createGame("easy");
+for (let i = 0; i < 80; i++) Sim.applyTravel(stepState, 1.85, "walk");
+assert(Sim.tripSummary(stepState).minutes > 0, "many short walking steps still add trip minutes");
+
+const vacay = Sim.createGame("easy");
+vacay.cash = 40;
+const cashBeforeSkip = vacay.cash;
+const dayBeforeSkip = vacay.day;
+const weekBeforeSkip = vacay.week;
+assert(Sim.skipVacation(vacay).ok && vacay.cash === cashBeforeSkip && vacay.day === dayBeforeSkip && vacay.week === weekBeforeSkip, "skipping a vacation leaves cash and the calendar unchanged");
+assert(!Sim.takeVacation(vacay, "far", "walk").ok, "the farther trip cannot be walked");
+assert(!Sim.takeVacation(vacay, "day", "car").ok, "a car vacation needs a car");
+const dayBeforeTrip = vacay.day;
+assert(Sim.takeVacation(vacay, "day", "walk").ok && vacay.cash === 34, "a walking day trip spends the listed cash price");
+assert(vacay.day !== dayBeforeTrip || vacay.week !== weekBeforeSkip, "a vacation advances the calendar");
+assert(Data.VACATIONS.easy.length === 3, "three vacation choices are offered");
 
 if (failed) {
   console.error(failed + " checks failed");

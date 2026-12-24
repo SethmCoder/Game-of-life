@@ -138,6 +138,85 @@
     ],
   };
 
+  const TRAVEL = {
+    walk: { id: "walk", name: "Walk", speed: 1.85, minutesPerTile: 1.7, energyPerTile: 0.92 },
+    bike: { id: "bike", name: "Bike", speed: 3.5, minutesPerTile: 0.95, energyPerTile: 0.38 },
+    bus: { id: "bus", name: "Bus", speed: 5.1, minutesPerTile: 0.58, energyPerTile: 0.1 },
+    car: { id: "car", name: "Car", speed: 7.2, minutesPerTile: 0.36, energyPerTile: 0.04 },
+  };
+
+  const VACATIONS = {
+    easy: [
+      {
+        id: "day",
+        name: "Day trip to Riverside Park",
+        days: 1,
+        blurb: "A local day out. Walking is possible, but a ride saves time and energy.",
+        options: {
+          walk: { price: 6, energy: 28, note: "Walk both ways. Cheapest, and it uses the most energy." },
+          bike: { price: 6, energy: 12, note: "Ride your bike. No fare, some energy." },
+          bus: { price: 11, energy: 6, note: "Bus tickets both ways. Fare is in the price." },
+          car: { price: 14, energy: 3, note: "Drive. Gas money, and you need a car." },
+        },
+      },
+      {
+        id: "nearby",
+        name: "Nearby trip to Mill Town",
+        days: 2,
+        blurb: "A neighboring town. Walking is too far for this trip.",
+        options: {
+          bike: { price: 18, energy: 22, note: "Bike there and back. Slow, no ticket." },
+          bus: { price: 26, energy: 8, note: "Bus ticket. Cheaper than driving." },
+          car: { price: 34, energy: 4, note: "Drive. Gas and parking." },
+        },
+      },
+      {
+        id: "far",
+        name: "Farther trip to Lake Harbor",
+        days: 4,
+        blurb: "A longer stay. The cost competes with bills and savings.",
+        options: {
+          bus: { price: 58, energy: 10, note: "Long bus ride. Cheaper than a car trip." },
+          car: { price: 74, energy: 5, note: "Drive and stay over. Highest cost, easiest travel." },
+        },
+      },
+    ],
+    hard: [
+      {
+        id: "day",
+        name: "Day trip to Riverside Park",
+        days: 1,
+        blurb: "A local day out. Walking is possible, but a ride saves time and energy.",
+        options: {
+          walk: { price: 12, energy: 28, note: "Walk both ways. Cheapest, and it uses the most energy." },
+          bike: { price: 12, energy: 12, note: "Ride a bike. No fare, some energy." },
+          bus: { price: 22, energy: 6, note: "Bus tickets both ways. Fare is in the price." },
+          car: { price: 28, energy: 3, note: "Drive. Gas money, and you need a car." },
+        },
+      },
+      {
+        id: "nearby",
+        name: "Nearby trip to Mill Town",
+        days: 2,
+        blurb: "A neighboring town. Walking is too far for this trip.",
+        options: {
+          bus: { price: 54, energy: 8, note: "Bus ticket. Cheaper than driving." },
+          car: { price: 72, energy: 4, note: "Drive. Gas and parking." },
+        },
+      },
+      {
+        id: "far",
+        name: "Farther trip to Lake Harbor",
+        days: 4,
+        blurb: "A longer stay. The cost competes with bills and savings.",
+        options: {
+          bus: { price: 140, energy: 10, note: "Long bus ride. Cheaper than a car trip." },
+          car: { price: 180, energy: 5, note: "Drive and stay over. Highest cost, easiest travel." },
+        },
+      },
+    ],
+  };
+
   const PLACES = {
     family: { id: "family", name: "Family House" },
     cottage: { id: "cottage", name: "Garden Cottage" },
@@ -155,8 +234,9 @@
     clinic: { id: "clinic", name: "Health Desk" },
     lotdev: { id: "lotdev", name: "Builder Yard" },
     transit: { id: "transit", name: "Transit Stop" },
+    travel: { id: "travel", name: "Travel Desk" },
     hall: { id: "hall", name: "Town Hall" },
   };
 
-  root.MapleData = { DAYS, STOCKS, MODES, HOUSING, CAREERS, JOBS, FOODS, CARS, PLACES };
+  root.MapleData = { DAYS, STOCKS, MODES, HOUSING, CAREERS, JOBS, FOODS, CARS, TRAVEL, VACATIONS, PLACES };
 })(typeof window !== "undefined" ? window : globalThis);

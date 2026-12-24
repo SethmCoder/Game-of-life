@@ -161,8 +161,8 @@
       carInsured: false,
       healthInsured: false,
       hasChild: false,
-      foodDays: 4,
-      hungry: false,
+      foodDays: 0,
+      hungry: true,
       skills: [],
       courseId: null,
       courseSessions: 0,
@@ -616,7 +616,7 @@
       { label: "Has a teen or adult job, or finished training", pass: !!state.jobId || state.skills.length > 0 },
       { label: "Savings of at least " + money(mode.savingsGoal), pass: state.savings >= mode.savingsGoal },
       { label: "Looked at investing", pass: !!state.lookedAtInvesting || state.invested > 0 || Object.keys(state.holdings).length > 0 },
-      { label: "Food at home", pass: !state.hungry },
+      { label: "Food at home", pass: state.foodDays > 0 && !state.hungry },
     ];
     const passed = goals.filter((g) => g.pass).length;
     return {

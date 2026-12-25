@@ -3,39 +3,42 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Maple Street — A Kid Money Life Sim</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%232f6b4f'/><path d='M10 40 L32 16 L54 40 Z' fill='%23f2c14e'/><rect x='22' y='36' width='20' height='16' fill='%23f7efe2'/><rect x='30' y='42' width='6' height='10' fill='%238a4b2f'/></svg>" />
+  <title>Seattle Life — Grow Up in a 3D City</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%231f6f8b'/><path d='M32 8 L38 28 L32 24 L26 28 Z' fill='%23f4f7fb'/><rect x='28' y='28' width='8' height='22' fill='%23d9dde2'/><ellipse cx='32' cy='30' rx='16' ry='6' fill='%23e8eef4'/></svg>" />
   <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.js" } }
+  </script>
 </head>
 <body>
   <div id="app">
     <section id="title-screen" class="screen title-screen">
       <div class="title-card">
         <p class="eyebrow">A walkable money life</p>
-        <h1>Maple Street</h1>
-        <p class="lede">Start as a child, grow up, and walk a larger town. Choose school, a career, what to eat, a home, a car, and whether to have a child. Stock prices come from real quotes.</p>
+        <h1>Seattle Life</h1>
+        <p class="lede">Start as a kid on Capitol Hill. Walk a stylized 3D Seattle district: downtown streets, Pike Place, the waterfront, hills, and a neighborhood. Plan stocks, a car, a home, a job, school, food, and family. Grow up and carry those choices out, or change them. Stock prices come from real quotes and are labeled Live or Delayed.</p>
         <div class="mode-grid">
           <button type="button" class="mode-card" data-mode="easy" data-testid="mode-easy">
-            <strong>Easy Street</strong>
-            <span>Smaller prices. Start at 10, grow up, and learn with gentler money.</span>
+            <strong>Kid Budget</strong>
+            <span>Smaller prices. Start at 10, plan your life, grow up, and learn with gentler money.</span>
           </button>
           <button type="button" class="mode-card" data-mode="hard" data-testid="mode-hard">
-            <strong>Real Bills</strong>
-            <span>Same life path, tighter allowance, taxes, and higher housing costs.</span>
+            <strong>Real Seattle Bills</strong>
+            <span>Same city and life path, tighter allowance, taxes, and higher housing costs.</span>
           </button>
         </div>
         <div class="title-actions">
           <button type="button" id="btn-continue" class="ghost" hidden data-testid="continue-game">Continue saved life</button>
           <button type="button" id="btn-how" class="ghost">How to play</button>
         </div>
-        <p class="fine">Arrow keys or WASD to walk. E or the button to go inside. M opens your money.</p>
+        <p class="fine">WASD or arrows to walk. Drag to look. E to go in. P opens your life plan. F drives after you own a car. M opens money.</p>
       </div>
     </section>
 
     <section id="game-screen" class="screen game-screen" hidden>
       <header class="hud" id="hud">
         <div class="hud-brand">
-          <strong>Maple Street</strong>
+          <strong>Seattle Life</strong>
           <span id="hud-calendar" data-testid="calendar">Monday · Week 1</span>
         </div>
         <div class="hud-stats">
@@ -46,24 +49,28 @@
           <div><span>Age</span><b id="hud-age" data-testid="age">10</b></div>
         </div>
         <div class="hud-actions">
+          <button type="button" id="btn-plan" data-testid="open-plan">Plan</button>
           <button type="button" id="btn-money" data-testid="open-money">Money</button>
-          <button type="button" id="btn-goal" data-testid="open-goal">Goal</button>
           <button type="button" id="btn-help">Help</button>
         </div>
       </header>
 
       <div class="stage">
-        <canvas id="town" width="960" height="600" data-testid="town-canvas" aria-label="Maple Street town map"></canvas>
+        <canvas id="city" data-testid="city-canvas" aria-label="Walkable 3D Seattle district"></canvas>
+        <div id="district-chip" class="district-chip" data-testid="district">Capitol Hill</div>
+        <div id="plan-chip" class="plan-chip" data-testid="plan-chip">No stock, car, or home planned yet.</div>
+        <div id="hint-chip" class="hint-chip" data-testid="hint-chip">Downtown, Pike Place, and the waterfront are west of Capitol Hill.</div>
+        <canvas id="minimap" class="minimap" width="160" height="120" aria-label="District map"></canvas>
         <div id="place-prompt" class="place-prompt" hidden>
           <span id="place-name"></span>
           <button type="button" id="btn-interact" data-testid="interact">Go in</button>
         </div>
         <div id="toast" class="toast" hidden data-testid="toast"></div>
-        <div class="touch-pad" aria-hidden="false">
-          <button type="button" data-dir="up" aria-label="Walk up">▲</button>
+        <div class="touch-pad">
+          <button type="button" data-dir="up" aria-label="Walk forward">▲</button>
           <div>
             <button type="button" data-dir="left" aria-label="Walk left">◀</button>
-            <button type="button" data-dir="down" aria-label="Walk down">▼</button>
+            <button type="button" data-dir="down" aria-label="Walk back">▼</button>
             <button type="button" data-dir="right" aria-label="Walk right">▶</button>
           </div>
         </div>
@@ -75,23 +82,10 @@
             <p class="eyebrow" id="panel-kicker">Place</p>
             <h2 id="panel-title">Place</h2>
           </div>
-          <button type="button" id="btn-close-panel" class="ghost" data-testid="close-panel">Back to town</button>
+          <button type="button" id="btn-close-panel" class="ghost" data-testid="close-panel">Back to the city</button>
         </div>
         <div id="panel-body" class="panel-body"></div>
       </aside>
-    </section>
-
-    <section id="end-screen" class="screen end-screen" hidden data-testid="end-screen">
-      <div class="title-card end-card">
-        <p class="eyebrow">Life check-in</p>
-        <h1 id="end-title">Check-in</h1>
-        <p id="end-summary" class="lede"></p>
-        <div id="end-details" class="end-details"></div>
-        <div class="title-actions">
-          <button type="button" id="btn-keep" data-testid="keep-playing">Keep living here</button>
-          <button type="button" id="btn-again" class="ghost" data-testid="start-again">Start again</button>
-        </div>
-      </div>
     </section>
   </div>
 
@@ -106,8 +100,12 @@
   <script src="js/data.js"></script>
   <script src="js/quotes.js"></script>
   <script src="js/sim.js"></script>
-  <script src="js/town.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/main.js"></script>
+  <script type="module">
+    import * as THREE from "three";
+    window.THREE = THREE;
+    await import("./js/world.js");
+    await import("./js/ui.js");
+    await import("./js/main.js");
+  </script>
 </body>
 </html>

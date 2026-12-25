@@ -1,6 +1,8 @@
-# Maple Street
+# Seattle Life
 
-A browser life sim about growing up and money. You start at age 10, walk a larger 2D town, and make choices that change cash, savings, debt, and investments.
+A browser life sim about growing up and money in a walkable 3D Seattle district. You start as a kid on Capitol Hill, plan later choices, then grow up and carry those choices out. You can still change them.
+
+This is a stylized, place-accurate district, not a full photoreal Seattle.
 
 ## Play
 
@@ -10,21 +12,23 @@ Open `index.html`, or serve the folder:
 python3 -m http.server 8000
 ```
 
-- Walk with arrow keys or WASD. Press E, or Go in, at a door.
-- As a child: attend Maple Elementary, do chores for allowance, and save at the bank.
-- Grow up at home. Teens use Maple High, the Job Board, and Maple Brokerage.
-- The Job Board lists careers. Each job shows pay, training, and what a month of that pay can cover.
-- Corner Market food is a choice: home cooking, fruit groceries, takeout, or a snack. Price and how many days it lasts are different.
-- Transit Stop compares three cars. They differ in price, payment, gas, and insurance.
-- At home as an adult you can choose to have a child. That adds monthly care cost and uses one work shift a week. You can also play without a child.
-- At 18 you can rent or buy at the Housing Office, build at the Builder Yard, open credit, and keep investing.
-- M opens money. Sleep at home to pass days. Food days go down each night. If food runs out, school and work wait until you buy a meal.
+- Walk with WASD or arrow keys. Drag to look.
+- Press E, or Go in, at a gold marker.
+- P opens your life plan. M opens money. F drives after you own a car.
 
-**Easy Street** uses smaller prices. **Real Bills** uses tighter allowance, taxes, and higher housing costs.
+As a kid you plan which stock to buy, which car to get, which home to rent or buy, and you can also plan a job, school path, food, and whether to have a child later.
 
-## Stocks
+Places in the district:
 
-Maple Brokerage asks the CNBC public quote feed for company names and latest prices. Each quote is labeled Live or Delayed from the feed. If a quote cannot be fetched, the game says so and does not invent a price. You buy and sell with your own cash. Fractional shares keep the amounts kid-scale, and the share count follows the real quoted price.
+- Capitol Hill: family house, elementary school, Garfield High, studio rental
+- Downtown: Pacific Brokerage, bank, jobs desk, housing office, Belltown condo
+- Pike Place Market: food and teen jobs
+- Waterfront: Elliott Bay and the Great Wheel
+- Stewart Street Motors: cars, far enough that walking takes time
+
+Stock prices come from the CNBC public quote feed. Each quote is labeled Live or Delayed. If a quote cannot be fetched, the game says so and does not invent a price.
+
+**Kid Budget** uses smaller prices. **Real Seattle Bills** uses tighter allowance, taxes, and higher housing costs.
 
 ## Check the rules
 

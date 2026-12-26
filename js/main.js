@@ -10,7 +10,7 @@
   const UI = window.SeattleUI;
   const Data = window.SeattleData;
   const Quotes = window.SeattleQuotes;
-  const SAVE_KEY = "seattle-life-v1";
+  const SAVE_KEY = "seattle-life-v2";
 
   const titleScreen = document.getElementById("title-screen");
   const gameScreen = document.getElementById("game-screen");

@@ -120,9 +120,9 @@
   ];
 
   const PLACES = {
-    family: { id: "family", name: "Family House", district: "Capitol Hill", x: 252, z: 18, doorX: 252, doorZ: 28 },
+    family: { id: "family", name: "Family House", district: "Capitol Hill", x: 252, z: 8, doorX: 252, doorZ: 14 },
     school: { id: "school", name: "Capitol Hill Elementary", district: "Capitol Hill", x: 292, z: 42, doorX: 292, doorZ: 52 },
-    highschool: { id: "highschool", name: "Garfield High School", district: "Capitol Hill", x: 318, z: -8, doorX: 318, doorZ: 4 },
+    highschool: { id: "highschool", name: "Garfield High School", district: "Capitol Hill", x: 318, z: -26, doorX: 318, doorZ: -18 },
     studio: { id: "studio", name: "Capitol Hill studio", district: "Capitol Hill", x: 268, z: 52, doorX: 268, doorZ: 62 },
     cottage: { id: "cottage", name: "Ballard cottage", district: "Ballard edge", x: 300, z: -42, doorX: 300, doorZ: -32 },
     condo: { id: "condo", name: "Belltown condo", district: "Belltown", x: 25, z: -48, doorX: 25, doorZ: -38 },

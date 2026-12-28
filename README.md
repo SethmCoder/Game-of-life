@@ -12,7 +12,7 @@ Washington starts use no state income tax. Federal tax, payroll tax, and sales t
 python3 -m http.server 8000
 ```
 
-Open the page, start a new life, and follow the Next button. It names the first useful step. Major choices, such as a job, a loan, or a home, explain what changes now and later. After those choices, a repair bill and a raise use the housing, job, savings, and commute already chosen. A waiting decision pauses the calendar.
+Open the page and start a new life. The first screens are side-by-side decisions: a car, a home, and a job. Pick one card, read what that choice changed, then take the next decision. The dashboard stays available for looking things up. After those choices, a repair bill and a raise use the car, housing, job, savings, and commute already chosen. A waiting decision pauses the calendar.
 
 Saves use three local slots.
 

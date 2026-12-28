@@ -52,6 +52,17 @@ input, select { padding: 0.45rem 0.6rem; border-radius: 10px; border: 1px solid 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.6rem; }
 .stat b { display: block; font-size: 1.15rem; }
 .grid-2 { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 0.8rem; }
+.pair { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; }
+.choice-card { background: white; border: 1px solid var(--line); border-radius: 16px; padding: 1rem; display: grid; gap: 0.45rem; align-content: start; }
+.choice-card h3 { margin: 0; }
+.choice-card dl { margin: 0; display: grid; gap: 0.35rem; }
+.choice-card dl div { display: flex; justify-content: space-between; gap: 0.6rem; border-top: 1px solid var(--line); padding-top: 0.3rem; }
+.choice-card dt { color: var(--muted); }
+.choice-card dd { margin: 0; font-weight: 600; }
+.choice-card button { margin-top: auto; }
+.view > button { justify-self: start; }
+#game-screen.deciding .shell { grid-template-columns: 1fr; }
+#game-screen.deciding .nav, #game-screen.deciding .time-controls { display: none; }
 .listing { display: grid; gap: 0.3rem; }
 .listing header { display: flex; justify-content: space-between; gap: 0.6rem; }
 canvas { width: 100%; height: 180px; background: white; border: 1px solid var(--line); border-radius: 14px; }
@@ -60,6 +71,6 @@ canvas { width: 100%; height: 180px; background: white; border: 1px solid var(--
 .modal-card { width: min(560px, 100%); background: var(--card); border-radius: 18px; padding: 1rem; display: grid; gap: 0.6rem; }
 .choice { width: 100%; text-align: left; border-radius: 12px; }
 @media (max-width: 860px) {
-  .shell, .grid-2 { grid-template-columns: 1fr; }
+  .shell, .grid-2, .pair { grid-template-columns: 1fr; }
   .nav { grid-template-columns: repeat(3, 1fr); border-right: 0; border-bottom: 1px solid var(--line); }
 }

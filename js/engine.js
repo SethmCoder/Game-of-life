@@ -479,11 +479,11 @@
     return { ok: true, message: "Sold for " + money(car.value) + "." };
   }
 
-  function rentHome(state, homeId) {
+  function rentHome(state, homeId, opening) {
     const listing = C.housing.find((h) => h.id === homeId);
     if (!listing || !listing.rent) return { ok: false, message: "That listing is not for rent." };
     const income = state.job ? state.job.salary : 0;
-    if (income < listing.rent * 2.2 && creditScore(state) < 640) return { ok: false, message: "The application was declined on income and credit." };
+    if (!opening && income < listing.rent * 2.2 && creditScore(state) < 640) return { ok: false, message: "The application was declined on income and credit." };
     const deposit = listing.rent;
     const move = Math.round(400 * locOf(state).col);
     if (state.checking + state.savings < deposit + move) return { ok: false, message: "Moving needs the deposit and moving costs." };
@@ -1469,8 +1469,240 @@
     return { ok: true, message: result.summary, result, next: false };
   }
 
+  function carListing(category) {
+    return C.vehicles.find((car) => car.category === category && car.condition >= 62) || C.vehicles.find((car) => car.category === category);
+  }
+
+  function carOffer(state, listing) {
+    const price = Math.round(listing.price * (state.economy.priceLevel || 1));
+    const down = round(price * 0.1);
+    const score = creditScore(state);
+    const rate = score >= 720 ? 0.06 : score >= 640 ? 0.09 : 0.14;
+    const payment = mortgagePayment(price - down, rate, 5);
+    const fuel = Math.round((listing.powertrain === "electric" ? 45 : 120) * state.economy.fuel);
+    return {
+      price,
+      down,
+      payment,
+      fuel,
+      insurance: listing.insurance,
+      reliability: listing.reliability,
+      monthly: round(payment + listing.insurance + fuel + 25),
+    };
+  }
+
+  function homeMonthly(home) {
+    return round((home.rent || home.mortgage || 0) + (home.utilities || 0) + (home.insurance || 0) + (home.maintenance || 0) + (home.tax || 0));
+  }
+
+  function moveCost(state, home) {
+    return round((home.rent || 0) + Math.round(400 * locOf(state).col));
+  }
+
+  function openingDecision(state) {
+    if (!state || state.ended) return null;
+    state.flags = state.flags || {};
+    if (state.openingResult) return null;
+    if (!state.flags.openingCar && !state.vehicles.length) {
+      const hatch = carListing("hatchback");
+      const sedan = carListing("sedan");
+      const transit = round(70 * locOf(state).col);
+      const options = [{
+        id: "no-car",
+        title: "No car",
+        subtitle: "Bus and walking",
+        facts: [
+          ["Price now", money(0)],
+          ["Monthly cost", money(transit)],
+          ["Payment", "None"],
+          ["Reliability", "Depends on the route"],
+        ],
+      }];
+      [["hatchback", hatch, "Hatchback"], ["sedan", sedan, "Sedan"]].forEach((row) => {
+        const listing = row[1];
+        if (!listing) return;
+        const offer = carOffer(state, listing);
+        if (state.checking + state.savings < offer.down) return;
+        options.push({
+          id: listing.id,
+          title: row[2],
+          subtitle: listing.year + " " + listing.make + " " + listing.model,
+          facts: [
+            ["Price", money(offer.price)],
+            ["Down payment", money(offer.down)],
+            ["Payment", money(offer.payment) + " a month"],
+            ["Monthly cost", money(offer.monthly)],
+            ["Reliability", String(offer.reliability)],
+          ["Commute", ((state.housing && state.housing.commute) || 0) + " min"],
+          ],
+        });
+      });
+      return {
+        kind: "car",
+        title: "Which car?",
+        teach: "No car keeps cash free and uses the bus. The hatchback costs less to buy and to run. The sedan costs more each month. Monthly cost here is the loan payment, insurance, fuel, and upkeep. A lower cost leaves more cash. A car can make some trips easier. Neither choice is always the better one.",
+        options: options.slice(0, 3),
+      };
+    }
+    if (!state.flags.openingHome) {
+      const current = state.housing;
+      const options = [{
+        id: "stay",
+        title: current.neighborhood,
+        subtitle: "Stay here",
+        facts: [
+          ["Rent", money(current.rent || 0)],
+          ["Commute", (current.commute || 0) + " min"],
+          ["Insurance", money(current.insurance || 0)],
+          ["Monthly cost", money(homeMonthly(current))],
+        ],
+      }];
+      const rentals = C.housing.filter((home) => home.location === state.location && home.rent && home.id !== current.id)
+        .filter((home) => state.checking + state.savings >= moveCost(state, home))
+        .sort((a, b) => homeMonthly(a) - homeMonthly(b));
+      const picks = [];
+      if (rentals[0]) picks.push(rentals[0]);
+      const costlier = rentals.slice().reverse().find((home) => !picks.some((pick) => pick.id === home.id) && home.neighborhood !== (picks[0] && picks[0].neighborhood));
+      if (costlier) picks.push(costlier);
+      picks.forEach((home) => {
+        options.push({
+          id: home.id,
+          title: home.neighborhood,
+          subtitle: home.kind,
+          facts: [
+            ["Rent", money(home.rent)],
+            ["Commute", home.commute + " min"],
+            ["Insurance", money(home.insurance)],
+            ["Monthly cost", money(homeMonthly(home))],
+            ["Move now", money(moveCost(state, home))],
+          ],
+        });
+      });
+      return {
+        kind: "home",
+        title: "Where will you live?",
+        teach: "Staying avoids a deposit and moving cost. A different home changes the rent, the commute, the insurance, and the cash due now. A shorter commute can leave more time. A lower monthly cost leaves more cash. Neither home is always the better one.",
+        options: options.slice(0, 3),
+      };
+    }
+    if (!state.flags.openingJob && !state.job) {
+      const wanted = ["Office assistant", "Line cook", "Medical assistant"];
+      const options = [];
+      wanted.forEach((title) => {
+        const listing = C.jobs.find((job) => job.title === title && job.location === state.location && ESafeQualified(state, job));
+        if (!listing) return;
+        const pay = Math.round((listing.salaryMin + listing.salaryMax) / 2);
+        options.push({
+          id: listing.id,
+          title: listing.title,
+          subtitle: listing.employer + " · " + listing.industry,
+          facts: [
+            ["Pay", money(pay) + " a month"],
+            ["Hours", listing.hours + " a week"],
+            ["Stability", listing.stability === "steady" ? "Steady" : "Market"],
+            ["Commute", ((state.housing && state.housing.commute) || 0) + " min"],
+          ],
+        });
+      });
+      if (state.education && state.education.enrolled) {
+        options.unshift({
+          id: "school-only",
+          title: "School only",
+          subtitle: state.education.name,
+          facts: [
+            ["Pay", money(state.education.stipend || 0) + " a month"],
+            ["Hours", "Study time"],
+            ["Tuition", money(state.education.tuition) + " a month"],
+            ["Commute", ((state.housing && state.housing.commute) || 0) + " min"],
+          ],
+        });
+      }
+      return {
+        kind: "job",
+        title: "Which work?",
+        teach: "The cards differ in pay, hours, and whether the job is listed as steady or market. A steady listing is not a promise that the job lasts. Higher pay can come with a different schedule. The commute is the one from the home already chosen. Neither job is always the better one.",
+        options: options.slice(0, 3),
+      };
+    }
+    return null;
+  }
+
+  function ESafeQualified(state, job) {
+    return qualified(state, job).ok;
+  }
+
+  function chooseOpening(state, choiceId) {
+    const decision = openingDecision(state);
+    if (!decision) return { ok: false, message: "No opening decision is waiting." };
+    const option = decision.options.find((item) => item.id === choiceId);
+    if (!option) return { ok: false, message: "That option is not on this decision." };
+    const before = {
+      cash: round(state.checking + state.savings),
+      costs: expenseTotal(state),
+      debt: debtTotal(state),
+    };
+    let result;
+    if (decision.kind === "car") {
+      if (choiceId === "no-car") {
+        state.flags.openingCar = "none";
+        log(state, "Chose to live without a car.");
+        result = { ok: true, message: "No car payment started. Getting around still has a monthly cost." };
+      } else {
+        result = buyVehicle(state, choiceId, "finance");
+        if (!result.ok) return result;
+        state.flags.openingCar = choiceId;
+      }
+    } else if (decision.kind === "home") {
+      if (choiceId === "stay") {
+        state.flags.openingHome = "stay";
+        state.flags.housingChoice = state.housing.neighborhood + " stay";
+        log(state, "Stayed in " + state.housing.neighborhood + ".");
+        result = { ok: true, message: "You stayed. No deposit or moving cost was paid." };
+      } else {
+        result = rentHome(state, choiceId, true);
+        if (!result.ok) return result;
+        state.flags.openingHome = choiceId;
+      }
+    } else if (choiceId === "school-only") {
+      state.flags.openingJob = "school-only";
+      log(state, "Kept the school schedule without a job.");
+      result = { ok: true, message: "School continues. No job pay started." };
+    } else {
+      const listing = C.jobs.find((job) => job.id === choiceId);
+      if (!listing) return { ok: false, message: "That job is not listed." };
+      const pay = Math.round((listing.salaryMin + listing.salaryMax) / 2);
+      hire(state, listing, pay, false);
+      state.flags.openingJob = choiceId;
+      result = { ok: true, message: "Started as " + listing.title + " at " + money(pay) + " a month." };
+    }
+    const after = {
+      cash: round(state.checking + state.savings),
+      costs: expenseTotal(state),
+      debt: debtTotal(state),
+    };
+    const lines = [
+      option.title + " was chosen.",
+      "Cash on hand changed from " + money(before.cash) + " to " + money(after.cash) + ".",
+      "Monthly costs changed from " + money(before.costs) + " to " + money(after.costs) + ".",
+      "Debt changed from " + money(before.debt) + " to " + money(after.debt) + ".",
+      result.message,
+    ];
+    if (decision.kind === "home" && state.housing) lines.push("The commute is now " + (state.housing.commute || 0) + " minutes.");
+    if (decision.kind === "job" && state.job) lines.push(state.job.title + " is listed as " + (state.job.stability === "steady" ? "steady" : "market") + ".");
+    state.openingResult = { title: "What that choice changed", lines };
+    return { ok: true, message: result.message, changed: state.openingResult };
+  }
+
+  function continueOpening(state) {
+    state.openingResult = null;
+    if (!openingDecision(state)) state.flags.openingClosed = true;
+    return { ok: true, message: openingDecision(state) ? "The next decision is ready." : "The first choices are in place." };
+  }
+
   function nextStep(state) {
     if (state.ended) return { short: "Read the report", title: "This life has ended", detail: "Open the lifetime report. It uses only what this life recorded.", view: "Overview", action: "report" };
+    if (state.openingResult) return { short: "See what changed", title: "What that choice changed", detail: state.openingResult.lines.join(" "), view: "Decision", action: "opening" };
+    if (openingDecision(state)) return { short: "Make the choice", title: openingDecision(state).title, detail: openingDecision(state).teach, view: "Decision", action: "opening" };
     if (state.pendingScenario) return { short: "See what happened", title: state.pendingScenario.title, detail: state.pendingScenario.description, view: "Events", action: "scenario" };
     if (state.pending) return { short: "Decide the event", title: "A decision is waiting", detail: state.pending.title + ". The calendar stays paused until you choose. Each option changes money, time, or a relationship.", view: "Events", action: "event" };
     if (state.interview) return { short: "Finish the interview", title: "The interview is open", detail: "Answer the current question. The employer scores the answers together with the labor market. One answer is not always the best one.", view: "Career", action: "interview" };
@@ -1480,7 +1712,7 @@
       return { short: "Open the business or find work", title: "The business idea is waiting", detail: "Business shows startup costs and categories. A job can pay the bills while you save. Opening now uses cash that also covers rent. Neither path is always better.", view: "Business" };
     }
     if (!state.job && !(state.education && state.education.enrolled)) {
-      return { short: "Choose work or school", title: "Choose a first path", detail: "You have no job and no program. Career lists jobs you can interview for. Education lists school and trade paths. A job pays sooner. School or a trade takes time and can open later jobs. Neither choice is always better.", view: "Career" };
+      return { short: "Choose work or school", title: "Choose a first path", detail: "You have no job and no program. A job pays sooner. School or a trade takes time and can open later jobs. Neither choice is always better.", view: "Career" };
     }
     if (state.education && state.education.enrolled && state.education.performance < 55) {
       return { short: "Protect the program", title: "The program needs attention", detail: "Performance is low. More study can help. A job can pay costs and leave less study time. Withdrawing stops tuition and ends the credential path.", view: "Education" };
@@ -1690,7 +1922,7 @@
   }
 
     root.LifeEngine = {
-    finishLife, nextStep, lesson, withdrawProgram, changeMajor, applyScholarship,
+    finishLife, nextStep, lesson, openingDecision, chooseOpening, continueOpening, withdrawProgram, changeMajor, applyScholarship,
     refinanceMortgage, returnLease, retire, withdrawRetirement, payCard, resolveScenario,
     MONTHS, money, round, createLife, advance, advanceMonth, resolveEvent,
     applyProgram, startInterview, answerInterview, negotiate, acceptOffer, quitJob,

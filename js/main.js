@@ -2,7 +2,7 @@
   const E = window.LifeEngine;
   const C = window.LifeContent;
   const UI = window.LifeUI;
-  const NAV = ["Overview", "Career", "Education", "Housing", "Vehicles", "Finances", "Investments", "Business", "Relationships", "Activities", "Events", "Timeline", "Goals", "Settings"];
+  const NAV = ["Decision", "Overview", "Career", "Education", "Housing", "Vehicles", "Finances", "Investments", "Business", "Relationships", "Activities", "Events", "Timeline", "Goals", "Settings"];
   const SAVE_PREFIX = "life-sim-slot-";
 
   let state = null;
@@ -80,10 +80,11 @@
     titleScreen.hidden = true;
     createScreen.hidden = true;
     gameScreen.hidden = false;
-    view = "Overview";
+    view = E.openingDecision(state) || state.openingResult ? "Decision" : "Overview";
     renderNav();
     render();
-    if (state.pending) showEvent();
+    if (state.pendingScenario) showScenario();
+    else if (state.pending) showEvent();
     if (state.ended) showReport();
   }
 
@@ -101,11 +102,13 @@
     if (!state) return;
     document.getElementById("who").textContent = state.name + " · " + (state.job ? state.job.title : "No job") + " · " + E.locOf(state).name;
     document.getElementById("when").textContent = "Age " + state.age + " · " + E.MONTHS[state.month - 1] + " " + state.year + " · " + E.season(state.month) + " · " + E.stage(state.age);
+    const opening = view === "Decision" && !state.flags.openingClosed;
+    gameScreen.classList.toggle("deciding", opening);
     renderNav();
     viewEl.innerHTML = "";
     const draw = views[view] || views.Overview;
     draw();
-    drawNext();
+    if (!opening) drawNext();
     save();
     requestAnimationFrame(() => {
       const chart = document.getElementById("chart-worth");
@@ -145,6 +148,11 @@
       showScenario();
       return;
     }
+    if (step.action === "opening") {
+      view = "Decision";
+      render();
+      return;
+    }
     if (step.action === "interview") {
       showInterview();
       return;
@@ -164,6 +172,57 @@
   }
 
   const views = {};
+
+  views.Decision = function () {
+    if (state.openingResult) {
+      viewEl.appendChild(UI.el("<p class='eyebrow'>After the choice</p>"));
+      viewEl.appendChild(UI.el("<h2>What that choice changed</h2>"));
+      state.openingResult.lines.forEach((line) => viewEl.appendChild(UI.el("<p>" + line + "</p>")));
+      viewEl.appendChild(UI.button("Continue", () => {
+        apply(E.continueOpening(state));
+        view = "Decision";
+        render();
+      }));
+      return;
+    }
+    const decision = E.openingDecision(state);
+    if (!decision) {
+      viewEl.appendChild(UI.el("<p class='eyebrow'>First choices</p>"));
+      viewEl.appendChild(UI.el("<h2>The first choices are in place</h2>"));
+      viewEl.appendChild(UI.el("<p>The next step is to live a month. A repair or a raise can follow, and the result uses the car, home, and job already chosen.</p>"));
+      viewEl.appendChild(UI.button("Live the next month", () => advance(1)));
+      viewEl.appendChild(UI.button("Look things up", () => { view = "Overview"; render(); }, true));
+      return;
+    }
+    viewEl.appendChild(UI.el("<p class='eyebrow'>Decision</p>"));
+    const heading = UI.el("<h2></h2>");
+    heading.textContent = decision.title;
+    viewEl.appendChild(heading);
+    const teach = UI.el("<p class='muted'></p>");
+    teach.textContent = decision.teach;
+    viewEl.appendChild(teach);
+    const pair = UI.el("<div class='pair'></div>");
+    decision.options.forEach((option) => {
+      const card = UI.el("<article class='choice-card'><h3></h3><p class='muted'></p><dl></dl></article>");
+      card.querySelector("h3").textContent = option.title;
+      card.querySelector(".muted").textContent = option.subtitle;
+      option.facts.forEach((fact) => {
+        const row = UI.el("<div><dt></dt><dd></dd></div>");
+        row.querySelector("dt").textContent = fact[0];
+        row.querySelector("dd").textContent = fact[1];
+        card.querySelector("dl").appendChild(row);
+      });
+      card.appendChild(UI.button("Choose " + option.title, () => {
+        const result = E.chooseOpening(state, option.id);
+        apply(result);
+        view = "Decision";
+        render();
+      }));
+      pair.appendChild(card);
+    });
+    viewEl.appendChild(pair);
+    viewEl.appendChild(UI.button("Look things up", () => { view = "Overview"; render(); }, true));
+  };
 
   views.Overview = function () {
     const stats = UI.el("<div class='stats'></div>");

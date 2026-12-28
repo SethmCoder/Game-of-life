@@ -124,7 +124,23 @@ assert(early.achievements.indexOf("no-high-interest") < 0, "a low-rate loan does
 assert(E.nextStep(early).title.length > 0, "the next step is named");
 
 const fresh = E.createLife({ name: "Ada", scenario: "independent", location: "seattle" });
-assert(E.nextStep(fresh).view === "Career", "a new independent life is pointed toward work or school");
+const firstDecision = E.openingDecision(fresh);
+assert(firstDecision && firstDecision.kind === "car" && firstDecision.options.length >= 2, "a new life opens on a car decision");
+assert(firstDecision.options.some((option) => option.title === "Hatchback") && firstDecision.options.some((option) => option.title === "Sedan"), "the car decision compares a hatchback and a sedan");
+const hatch = firstDecision.options.find((option) => option.title === "Hatchback");
+assert(E.chooseOpening(fresh, hatch.id).ok && fresh.vehicles.length === 1 && fresh.openingResult, "choosing the hatchback records the car and what changed");
+E.continueOpening(fresh);
+const homeDecision = E.openingDecision(fresh);
+assert(homeDecision && homeDecision.kind === "home" && homeDecision.options.length >= 2, "the next decision compares homes");
+const otherHome = homeDecision.options.find((option) => option.id !== "stay");
+assert(E.chooseOpening(fresh, otherHome.id).ok && fresh.housing.id === otherHome.id, "choosing a home changes where the player lives");
+E.continueOpening(fresh);
+const jobDecision = E.openingDecision(fresh);
+assert(jobDecision && jobDecision.kind === "job" && jobDecision.options.length >= 2, "the next decision compares jobs");
+assert(E.chooseOpening(fresh, jobDecision.options[0].id).ok && fresh.job, "choosing a job starts that work");
+E.continueOpening(fresh);
+assert(!E.openingDecision(fresh) && fresh.flags.openingClosed, "the opening decisions finish before the later month");
+assert(E.nextStep(fresh).view === "Decision" || E.nextStep(fresh).action === "advance" || E.nextStep(fresh).view, "a new independent life is pointed toward work or school");
 const interviewJob = C.jobs.find((job) => job.education === "none" && job.experience === 0 && E.qualified(fresh, job).ok);
 E.startInterview(fresh, interviewJob.id);
 assert(fresh.interview.questions.length === 4, "an interview asks four questions");

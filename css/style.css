@@ -200,6 +200,8 @@ h1 { margin: 0 0 0.6rem; font-size: clamp(2rem, 5vw, 3rem); }
   gap: 0.35rem;
 }
 .choice.planned { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+.talk-speaker { margin: 0; font-weight: 700; color: var(--sea); }
+.talk-line { margin: 0; line-height: 1.45; }
 .muted { color: var(--muted); }
 .row { display: flex; gap: 0.45rem; flex-wrap: wrap; }
 input[type="number"] {

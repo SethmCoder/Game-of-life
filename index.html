@@ -16,11 +16,11 @@
       <div class="title-card">
         <p class="eyebrow">A walkable money life</p>
         <h1>Seattle Life</h1>
-        <p class="lede">Start as a kid on Capitol Hill. Walk a stylized 3D Seattle district: downtown streets, Pike Place, the waterfront, hills, and a neighborhood. Plan stocks, a car, a home, a job, school, food, and family. Grow up and carry those choices out, or change them. Stock prices come from real quotes and are labeled Live or Delayed.</p>
+        <p class="lede">Start as a kid on Capitol Hill. An instructor talks you through life choices. As a kid you decide food, a small purchase, school, chores, and saving. College, a car, and living more on your own wait until college age. Stock prices come from real quotes and are labeled Live or Delayed.</p>
         <div class="mode-grid">
           <button type="button" class="mode-card" data-mode="easy" data-testid="mode-easy">
             <strong>Kid Budget</strong>
-            <span>Smaller prices. Start at 10, plan your life, grow up, and learn with gentler money.</span>
+            <span>Smaller prices. Start at 10, talk with the instructor, and learn with gentler money.</span>
           </button>
           <button type="button" class="mode-card" data-mode="hard" data-testid="mode-hard">
             <strong>Real Seattle Bills</strong>
@@ -31,7 +31,7 @@
           <button type="button" id="btn-continue" class="ghost" hidden data-testid="continue-game">Continue saved life</button>
           <button type="button" id="btn-how" class="ghost">How to play</button>
         </div>
-        <p class="fine">WASD or arrows to walk. Drag to look. E to go in. P opens your life plan. F drives after you own a car. M opens money.</p>
+        <p class="fine">WASD or arrows to walk. Drag to look. E to talk or go in. T talks to the instructor. F drives after you own a car. M opens money.</p>
       </div>
     </section>
 
@@ -49,7 +49,7 @@
           <div><span>Age</span><b id="hud-age" data-testid="age">10</b></div>
         </div>
         <div class="hud-actions">
-          <button type="button" id="btn-plan" data-testid="open-plan">Plan</button>
+          <button type="button" id="btn-talk" data-testid="open-talk">Talk</button>
           <button type="button" id="btn-money" data-testid="open-money">Money</button>
           <button type="button" id="btn-help">Help</button>
         </div>
@@ -58,7 +58,7 @@
       <div class="stage">
         <canvas id="city" data-testid="city-canvas" aria-label="Walkable 3D Seattle district"></canvas>
         <div id="district-chip" class="district-chip" data-testid="district">Capitol Hill</div>
-        <div id="plan-chip" class="plan-chip" data-testid="plan-chip">No stock, car, or home planned yet.</div>
+        <div id="plan-chip" class="plan-chip" data-testid="plan-chip">Talk with the instructor about kid choices.</div>
         <div id="hint-chip" class="hint-chip" data-testid="hint-chip">Downtown, Pike Place, and the waterfront are west of Capitol Hill.</div>
         <canvas id="minimap" class="minimap" width="160" height="120" aria-label="District map"></canvas>
         <div id="place-prompt" class="place-prompt" hidden>

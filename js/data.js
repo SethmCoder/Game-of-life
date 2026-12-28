@@ -110,8 +110,33 @@
   const SCHOOLS = [
     { id: "public", name: "Stay in public school", blurb: "No extra tuition. You still need to show up." },
     { id: "clubs", name: "Public school plus clubs", blurb: "A small activity fee later. More practice with teams and time." },
-    { id: "collegeprep", name: "Plan for college classes", blurb: "Save extra for later tuition. Harder money choices as an adult." },
   ];
+
+  const KID_ITEMS = {
+    easy: [
+      { id: "comic", name: "Comic book", price: 4, blurb: "A fun buy. It does not feed you or help at school." },
+      { id: "notebook", name: "School notebook", price: 3, blurb: "Useful for class. Cheaper than the comic." },
+      { id: "snack", name: "Corner-store snack", price: 2, blurb: "A treat. It does not replace a meal." },
+    ],
+    hard: [
+      { id: "comic", name: "Comic book", price: 7, blurb: "A fun buy. It does not feed you or help at school." },
+      { id: "notebook", name: "School notebook", price: 5, blurb: "Useful for class. Cheaper than the comic." },
+      { id: "snack", name: "Corner-store snack", price: 4, blurb: "A treat. It does not replace a meal." },
+    ],
+  };
+
+  const PATHS = {
+    easy: [
+      { id: "uw", name: "University of Washington", short: "UW", tuition: 42, blurb: "A large public university in Seattle. Higher monthly tuition, and a campus many people recognize." },
+      { id: "seattlecentral", name: "Seattle Central College", short: "Seattle Central", tuition: 16, blurb: "A community college. Lower tuition, and you can transfer later." },
+      { id: "work", name: "Go to work", short: "Work", tuition: 0, blurb: "Skip college for now and take a job. You earn sooner, with no tuition bill." },
+    ],
+    hard: [
+      { id: "uw", name: "University of Washington", short: "UW", tuition: 140, blurb: "A large public university in Seattle. Tuition is a real monthly cost." },
+      { id: "seattlecentral", name: "Seattle Central College", short: "Seattle Central", tuition: 55, blurb: "A community college. Lower tuition than UW, and you can transfer later." },
+      { id: "work", name: "Go to work", short: "Work", tuition: 0, blurb: "Start working now. No tuition, but no college credential yet." },
+    ],
+  };
 
   const KIDS_PLANS = [
     { id: "later", name: "Decide later", blurb: "You can wait until you are older." },
@@ -120,6 +145,8 @@
   ];
 
   const PLACES = {
+    instructor: { id: "instructor", name: "Instructor", district: "Capitol Hill", x: 246, z: 16, doorX: 246, doorZ: 18 },
+    shop: { id: "shop", name: "Broadway Corner", district: "Capitol Hill", x: 270, z: 28, doorX: 270, doorZ: 34 },
     family: { id: "family", name: "Family House", district: "Capitol Hill", x: 252, z: 8, doorX: 252, doorZ: 14 },
     school: { id: "school", name: "Capitol Hill Elementary", district: "Capitol Hill", x: 292, z: 42, doorX: 292, doorZ: 52 },
     highschool: { id: "highschool", name: "Garfield High School", district: "Capitol Hill", x: 318, z: -26, doorX: 318, doorZ: -18 },
@@ -135,9 +162,7 @@
     waterfront: { id: "waterfront", name: "Seattle Waterfront", district: "Waterfront", x: -62, z: 8, doorX: -62, doorZ: 8 },
   };
 
-  const PLAN_KEYS = ["stock", "car", "housing", "job", "food", "school", "kids", "stockAmount"];
-
   root.SeattleData = {
-    DAYS, STOCKS, MODES, HOUSING, JOBS, FOODS, CARS, SCHOOLS, KIDS_PLANS, PLACES, PLAN_KEYS,
+    DAYS, STOCKS, MODES, HOUSING, JOBS, FOODS, CARS, SCHOOLS, KIDS_PLANS, KID_ITEMS, PATHS, PLACES,
   };
 })(typeof window !== "undefined" ? window : globalThis);

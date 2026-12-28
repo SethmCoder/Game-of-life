@@ -950,6 +950,7 @@
     addBuilding(scene, 86, 180, 16, 12, 8, "brick");
     addBuilding(scene, 150, 180, 16, 12, 8, "brick");
 
+    addBuilding(scene, 270, 28, 9, 8, 8, "brick");
     addHouse(scene, 252, 8, 10, 9, 0xf0d2ae, 0x8a3d2c);
     addHouse(scene, 228, 6, 9, 8, 0xe4c49a, 0x3d5a48);
     addHouse(scene, 234, 38, 9, 8, 0xd8b48c, 0x6b3a2c);
@@ -1049,6 +1050,15 @@
     };
     let person = makePerson("child");
     scene.add(person);
+    const instructor = makePerson("adult");
+    instructor.traverse((child) => {
+      if (child.isMesh && child.material && child.material.color && child.geometry && child.geometry.type === "CapsuleGeometry") {
+        child.material = mat(0xc47a22);
+      }
+    });
+    instructor.position.set(Data.PLACES.instructor.x, terrainHeight(Data.PLACES.instructor.x, Data.PLACES.instructor.z), Data.PLACES.instructor.z);
+    instructor.rotation.y = Math.PI / 2;
+    scene.add(instructor);
     const car = makeCar();
     scene.add(car);
 

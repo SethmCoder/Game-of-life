@@ -10,7 +10,7 @@
   const UI = window.SeattleUI;
   const Data = window.SeattleData;
   const Quotes = window.SeattleQuotes;
-  const SAVE_KEY = "seattle-life-v2";
+  const SAVE_KEY = "seattle-life-v3";
 
   const titleScreen = document.getElementById("title-screen");
   const gameScreen = document.getElementById("game-screen");
@@ -90,8 +90,7 @@
     document.getElementById("hud-costs").textContent = Sim.money(Sim.monthlyCosts(state).total);
     document.getElementById("hud-age").textContent = String(state.age);
     document.getElementById("hud-calendar").textContent = Sim.calendarLabel(state);
-    const summary = Sim.planSummary(state);
-    planChip.textContent = "Plan: " + summary.stock + " · " + summary.car + " · " + summary.housing;
+    planChip.textContent = Sim.lifeSummary(state);
     if (world) {
       world.setStage(state.stage);
       districtChip.textContent = world.districtName() + (driving ? " · driving" : " · walking");
@@ -116,16 +115,12 @@
 
   function handlers() {
     return {
-      plan(key, value) {
-        const result = Sim.setPlan(state, key, value);
-        toast(result.message);
-        refreshHud();
-        openPanel("plan");
-        save();
+      talk(choiceId) {
+        apply(Sim.answerTalk(state, choiceId));
       },
-      openPlan() { openPanel("plan"); },
+      openTalk() { openPanel("talk"); },
+      kidItem(id) { apply(Sim.buyKidItem(state, id)); },
       chores() { apply(Sim.doChores(state)); },
-      grow() { apply(Sim.growUp(state)); },
       sleep() { apply(Sim.sleep(state)); },
       school() { apply(Sim.attendSchool(state)); },
       food(id) { apply(Sim.buyMeal(state, id)); },
@@ -134,9 +129,6 @@
         else apply(Sim.takeJob(state, id));
       },
       trade(symbol, amount, side) { apply(Sim.tradeStock(state, symbol, amount, side, quoteState.quotes[symbol])); },
-      buyPlannedStock() {
-        apply(Sim.tradeStock(state, state.plans.stock, state.plans.stockAmount, "buy", quoteState.quotes[state.plans.stock]));
-      },
       car(id, how) { apply(Sim.buyCar(state, id, how)); },
       housing(id) { apply(Sim.chooseHousing(state, id)); },
       deposit(amount) { apply(Sim.deposit(state, amount)); },
@@ -160,8 +152,8 @@
     openPlace = placeId;
     panel.hidden = false;
     const place = Data.PLACES[placeId];
-    panelKicker.textContent = place ? place.district : "Seattle Life";
-    panelTitle.textContent = placeId === "plan" ? "Life plan" : placeId === "money" ? "Your money" : (place ? place.name : "Place");
+    panelKicker.textContent = placeId === "talk" ? "Capitol Hill" : place ? place.district : "Seattle Life";
+    panelTitle.textContent = placeId === "talk" || placeId === "instructor" ? "Instructor" : placeId === "money" ? "Your money" : (place ? place.name : "Place");
     panelBody.innerHTML = "";
     panelBody.appendChild(UI.renderPlace(placeId, state, quoteState.quotes, quoteState, handlers()));
     if (placeId === "broker") Sim.lookAtInvesting(state);
@@ -169,6 +161,7 @@
 
   function startGame(mode, saved) {
     state = saved && saved.state ? saved.state : Sim.createGame(mode);
+    Sim.ensureTalk(state);
     titleScreen.hidden = true;
     gameScreen.hidden = false;
     if (!world) world = window.SeattleWorld.createWorld(canvas);
@@ -181,6 +174,7 @@
     refreshHud();
     refreshQuotes();
     save();
+    if (!saved) openPanel("talk");
     canvas.focus();
   }
 
@@ -225,12 +219,12 @@
   document.getElementById("btn-how").addEventListener("click", () => {
     document.getElementById("modal").hidden = false;
     document.getElementById("modal-title").textContent = "How to play";
-    document.getElementById("modal-body").innerHTML = "<p>Walk Capitol Hill, downtown, Pike Place, and the waterfront. As a kid, open Plan and choose a stock, a car, and a home. Buy food at Pike Place. Grow up at home. At 16 you can work. At 18, go to Pacific Brokerage, Stewart Street Motors, and the Housing Office to carry out your plans or change them. Stock prices are real quotes labeled Live or Delayed.</p>";
+    document.getElementById("modal-body").innerHTML = "<p>Walk Capitol Hill, downtown, Pike Place, and the waterfront. Talk with the instructor. As a kid, decide food, a small purchase, school, chores, and saving. Grow up through those talks. At college age, choose University of Washington, Seattle Central College, or work, then a car and how to live more on your own. Investing comes later. Stock prices are real quotes labeled Live or Delayed.</p>";
   });
   document.getElementById("btn-help").addEventListener("click", () => document.getElementById("btn-how").click());
   document.getElementById("btn-close-modal").addEventListener("click", () => { document.getElementById("modal").hidden = true; });
   document.getElementById("btn-close-panel").addEventListener("click", closePanel);
-  document.getElementById("btn-plan").addEventListener("click", () => openPanel("plan"));
+  document.getElementById("btn-talk").addEventListener("click", () => openPanel("talk"));
   document.getElementById("btn-money").addEventListener("click", () => openPanel("money"));
   document.getElementById("btn-interact").addEventListener("click", () => {
     const id = promptEl.dataset.place;
@@ -242,12 +236,12 @@
     if (!state) return;
     if (event.code === "KeyE") {
       const near = world && world.nearestPlace();
-      if (near) openPanel(near.id);
+      if (near) openPanel(near.id === "instructor" ? "talk" : near.id);
     }
-    if (event.code === "KeyP") openPanel("plan");
+    if (event.code === "KeyT" || event.code === "KeyP") openPanel("talk");
     if (event.code === "KeyM") openPanel("money");
     if (event.code === "KeyF") {
-      if (!Sim.canDrive(state)) toast("A car waits until you are 16 and own one.");
+      if (!Sim.canDrive(state)) toast("A car waits until college age, and until you own one.");
       else {
         driving = !driving;
         toast(driving ? "Driving. The city is faster by car." : "Walking.");

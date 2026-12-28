@@ -1,6 +1,6 @@
 # Seattle Life
 
-A browser life sim about growing up and money in a walkable 3D Seattle district. You start as a kid on Capitol Hill, plan later choices, then grow up and carry those choices out. You can still change them.
+A browser life sim about growing up and money in a walkable 3D Seattle district. You start as a kid on Capitol Hill. An instructor talks you through choices as you age. Kid choices come first. College, a car, and living more on your own wait until college age.
 
 This is a stylized, place-accurate district, not a full photoreal Seattle. You can walk Capitol Hill streets on a hill, downtown avenues with sidewalks and storefronts, Pike Place Market, the waterfront pier on Elliott Bay, and the Space Needle.
 
@@ -14,13 +14,13 @@ python3 -m http.server 8000
 
 - Walk with WASD or arrow keys. Drag to look.
 - Press E, or Go in, at a gold marker.
-- P opens your life plan. M opens money. F drives after you own a car.
+- T talks to the instructor. M opens money. F drives after you own a car at college age.
 
-As a kid you plan which stock to buy, which car to get, which home to rent or buy, and you can also plan a job, school path, food, and whether to have a child later.
+As a kid the instructor helps you decide food, a small purchase, school, chores or allowance, and saving. At college age the instructor asks which path to take: University of Washington, Seattle Central College, or going to work. Then you decide whether and which car to get, and how to live more on your own. Investing comes after those first choices. Prices stay Live or Delayed, and no price is invented.
 
 Places in the district:
 
-- Capitol Hill: family house, elementary school, Garfield High, studio rental
+- Capitol Hill: instructor, family house, Broadway Corner shop, elementary school, Garfield High, studio rental
 - Downtown: Pacific Brokerage, bank, jobs desk, housing office, Belltown condo
 - Pike Place Market: food and teen jobs
 - Waterfront: Elliott Bay pier and the Great Wheel

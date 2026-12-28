@@ -18,63 +18,14 @@
     return btn;
   }
 
-  function renderPlan(state, handlers) {
+  function renderTalk(state, handlers) {
     const body = document.createDocumentFragment();
-    const summary = Sim.planSummary(state);
-    body.appendChild(el("<p class='muted'>As a kid you plan. Later you make these choices, and you can still change them.</p>"));
-    if (state.stage !== "adult") body.appendChild(button("Grow up", "plan-grow-up", handlers.grow));
-    body.appendChild(el("<div class='choice'><strong>Current plan</strong><span>Stock: " + summary.stock + " · " + Sim.money(summary.stockAmount) + "</span><span>Car: " + summary.car + "</span><span>Home: " + summary.housing + "</span><span>Job: " + summary.job + "</span><span>Food: " + summary.food + "</span><span>School: " + summary.school + "</span><span>Family: " + summary.kids + "</span></div>"));
-
-    body.appendChild(el("<h3>Stocks to buy later</h3>"));
-    Data.STOCKS.forEach((stock) => {
-      const card = el("<div class='choice" + (state.plans.stock === stock.symbol ? " planned" : "") + "'><strong>" + stock.symbol + "</strong><span class='muted'>" + stock.name + "</span></div>");
-      card.appendChild(button(state.plans.stock === stock.symbol ? "Planned" : "Plan this stock", "plan-stock-" + stock.symbol, () => handlers.plan("stock", stock.symbol)));
-      body.appendChild(card);
-    });
-    const amountRow = el("<div class='choice'><strong>First stock amount</strong><span class='muted'>Kid-scale dollars. The share count will follow the real quoted price.</span></div>");
-    const amount = document.createElement("input");
-    amount.type = "number";
-    amount.min = "5";
-    amount.value = String(state.plans.stockAmount || 10);
-    amount.setAttribute("data-testid", "plan-stock-amount");
-    amountRow.appendChild(amount);
-    amountRow.appendChild(button("Save amount", "plan-stock-amount-save", () => handlers.plan("stockAmount", amount.value)));
-    body.appendChild(amountRow);
-
-    body.appendChild(el("<h3>Car later</h3>"));
-    Data.CARS[state.mode].forEach((car) => {
-      const card = el("<div class='choice" + (state.plans.car === car.id ? " planned" : "") + "'><strong>" + car.name + "</strong><span class='muted'>" + car.blurb + "</span><span>Cash " + Sim.money(car.price) + " · down " + Sim.money(car.down) + " · payment " + Sim.money(car.payment) + "</span></div>");
-      card.appendChild(button("Plan this car", "plan-car-" + car.id, () => handlers.plan("car", car.id)));
-      body.appendChild(card);
-    });
-
-    body.appendChild(el("<h3>Housing later</h3>"));
-    Data.HOUSING[state.mode].filter((h) => h.id !== "family").forEach((home) => {
-      const card = el("<div class='choice" + (state.plans.housing === home.id ? " planned" : "") + "'><strong>" + home.name + "</strong><span class='muted'>" + home.blurb + "</span><span>" + (home.kind === "rent" ? "Rent " + Sim.money(home.monthly) + " / month" : "Price " + Sim.money(home.price)) + "</span></div>");
-      card.appendChild(button("Plan this home", "plan-home-" + home.id, () => handlers.plan("housing", home.id)));
-      body.appendChild(card);
-    });
-
-    body.appendChild(el("<h3>Job, school, food, family</h3>"));
-    Data.JOBS[state.mode].forEach((job) => {
-      const card = el("<div class='choice" + (state.plans.job === job.id ? " planned" : "") + "'><strong>" + job.name + "</strong><span class='muted'>" + job.blurb + "</span></div>");
-      card.appendChild(button("Plan this job", "plan-job-" + job.id, () => handlers.plan("job", job.id)));
-      body.appendChild(card);
-    });
-    Data.SCHOOLS.forEach((school) => {
-      const card = el("<div class='choice" + (state.plans.school === school.id ? " planned" : "") + "'><strong>" + school.name + "</strong><span class='muted'>" + school.blurb + "</span></div>");
-      card.appendChild(button("Plan this path", "plan-school-" + school.id, () => handlers.plan("school", school.id)));
-      body.appendChild(card);
-    });
-    Data.FOODS[state.mode].forEach((food) => {
-      const card = el("<div class='choice" + (state.plans.food === food.id ? " planned" : "") + "'><strong>" + food.name + "</strong><span class='muted'>" + food.effect + "</span></div>");
-      card.appendChild(button("Plan this food", "plan-food-" + food.id, () => handlers.plan("food", food.id)));
-      body.appendChild(card);
-    });
-    Data.KIDS_PLANS.forEach((kids) => {
-      const card = el("<div class='choice" + (state.plans.kids === kids.id ? " planned" : "") + "'><strong>" + kids.name + "</strong><span class='muted'>" + kids.blurb + "</span></div>");
-      card.appendChild(button("Plan this", "plan-kids-" + kids.id, () => handlers.plan("kids", kids.id)));
-      body.appendChild(card);
+    Sim.ensureTalk(state);
+    const node = Sim.currentTalk(state);
+    body.appendChild(el("<p class='talk-speaker'>" + node.speaker + "</p>"));
+    body.appendChild(el("<p class='talk-line' data-testid='talk-line'>" + node.text + "</p>"));
+    node.choices.forEach((choice) => {
+      body.appendChild(button(choice.label, "talk-" + choice.id, () => handlers.talk(choice.id)));
     });
     return body;
   }
@@ -103,15 +54,13 @@
 
   function renderPlace(placeId, state, quotes, quoteState, handlers) {
     const body = document.createDocumentFragment();
-    if (placeId === "plan") return renderPlan(state, handlers);
+    if (placeId === "talk" || placeId === "instructor") return renderTalk(state, handlers);
     if (placeId === "money") return renderMoney(state, quotes);
 
     if (placeId === "family" || placeId === "studio" || placeId === "condo" || placeId === "cottage") {
-      body.appendChild(el("<p>Home is where you sleep, plan, and grow up. Food days: " + state.foodDays + ".</p>"));
-      body.appendChild(button("Open life plan", "home-plan", handlers.openPlan));
+      body.appendChild(el("<p>Home is where you sleep and talk through the next choice. Food days: " + state.foodDays + ".</p>"));
+      body.appendChild(button("Talk to the instructor", "home-talk", handlers.openTalk));
       if (state.stage === "child") body.appendChild(button("Do chores for allowance", "do-chores", handlers.chores));
-      if (state.stage !== "adult") body.appendChild(button("Grow up", "grow-up", handlers.grow));
-      body.appendChild(el("<p class='muted'>Plan a stock, a car, and a home before growing up. You can change those plans later.</p>"));
       body.appendChild(button("Sleep", "sleep", handlers.sleep));
       if (state.stage === "adult") {
         body.appendChild(button("Have a child", "have-child", handlers.haveChild, true));
@@ -120,8 +69,20 @@
       return body;
     }
 
+    if (placeId === "shop") {
+      body.appendChild(el("<p>Broadway Corner sells kid-scale things. Compare prices before you buy.</p>"));
+      if (state.stage !== "child") body.appendChild(el("<p class='muted'>These small buys are for childhood. Bigger choices wait for later talks.</p>"));
+      Data.KID_ITEMS[state.mode].forEach((item) => {
+        const card = el("<div class='choice" + (state.kidPurchase === item.id ? " planned" : "") + "'><strong>" + item.name + "</strong><span class='muted'>" + item.blurb + "</span><span>" + Sim.money(item.price) + "</span></div>");
+        card.appendChild(button("Buy", "buy-item-" + item.id, () => handlers.kidItem(item.id)));
+        body.appendChild(card);
+      });
+      return body;
+    }
+
     if (placeId === "school" || placeId === "highschool") {
-      body.appendChild(el("<p>" + (state.stage === "child" ? "Elementary school on Capitol Hill." : "High school classes.") + " Plan: " + Sim.planSummary(state).school + ".</p>"));
+      const school = Data.SCHOOLS.find((s) => s.id === state.choices.school);
+      body.appendChild(el("<p>" + (state.stage === "child" ? "Elementary school on Capitol Hill." : "Garfield High School.") + (school ? " You chose: " + school.name + "." : " Talk with your instructor about school.") + "</p>"));
       body.appendChild(button("Attend today", "attend-school", handlers.school));
       return body;
     }
@@ -129,7 +90,7 @@
     if (placeId === "pike") {
       body.appendChild(el("<p>Pike Place Market sells food. A snack is not a meal.</p>"));
       Data.FOODS[state.mode].forEach((food) => {
-        const card = el("<div class='choice" + (state.plans.food === food.id ? " planned" : "") + "'><strong>" + food.name + "</strong><span class='muted'>" + food.effect + "</span><span>" + Sim.money(food.price[state.stage]) + "</span></div>");
+        const card = el("<div class='choice" + (state.choices.food === food.id ? " planned" : "") + "'><strong>" + food.name + "</strong><span class='muted'>" + food.effect + "</span><span>" + Sim.money(food.price[state.stage]) + "</span></div>");
         card.appendChild(button("Buy", "buy-food-" + food.id, () => handlers.food(food.id)));
         body.appendChild(card);
       });
@@ -145,12 +106,14 @@
 
     if (placeId === "broker") {
       body.appendChild(el("<p>Pacific Brokerage shows real quotes. Each price is labeled Live or Delayed. If a quote cannot be fetched, trading pauses and no price is invented.</p>"));
-      if (state.plans.stock) body.appendChild(el("<p>Childhood plan: buy " + state.plans.stock + " with " + Sim.money(state.plans.stockAmount) + ".</p>"));
+      if (!state.investingIntroduced) {
+        body.appendChild(el("<p class='muted'>Your instructor will bring up investing after the first kid choices. You can look, and buying waits until that talk.</p>"));
+      }
       if (quoteState.loading) body.appendChild(el("<p>Fetching quotes…</p>"));
       if (quoteState.error) body.appendChild(el("<p class='muted'>" + quoteState.error + "</p>"));
       Data.STOCKS.forEach((stock) => {
         const quote = quotes[stock.symbol];
-        const card = el("<div class='quote-row" + (state.plans.stock === stock.symbol ? " planned" : "") + "' data-testid='quote-" + stock.symbol + "'></div>");
+        const card = el("<div class='quote-row' data-testid='quote-" + stock.symbol + "'></div>");
         if (quote && quote.ok) {
           card.appendChild(el("<strong>" + stock.symbol + " · " + Sim.money(quote.price) + "</strong>"));
           card.appendChild(el("<span data-testid='timing-" + stock.symbol + "'>" + quote.timing + " · " + quote.source + "</span>"));
@@ -160,7 +123,7 @@
           const input = document.createElement("input");
           input.type = "number";
           input.min = "1";
-          input.value = String(state.plans.stock === stock.symbol ? state.plans.stockAmount : 10);
+          input.value = "10";
           input.setAttribute("data-testid", "buy-amount-" + stock.symbol);
           row.appendChild(input);
           row.appendChild(button("Buy", "buy-" + stock.symbol, () => handlers.trade(stock.symbol, input.value, "buy")));
@@ -172,17 +135,14 @@
         }
         body.appendChild(card);
       });
-      if (state.plans.stock && state.age >= 18) {
-        body.appendChild(button("Buy planned stock", "buy-planned-stock", handlers.buyPlannedStock));
-      }
       return body;
     }
 
     if (placeId === "dealer") {
-      body.appendChild(el("<p>Stewart Street Motors. The district is large enough that walking from Capitol Hill to the waterfront takes a while. A car matters once you can drive.</p>"));
-      if (state.age < 16) body.appendChild(el("<p class='muted'>You can look and plan now. Buying waits until you are 16.</p>"));
+      body.appendChild(el("<p>Stewart Street Motors. The district is large enough that walking from Capitol Hill to the waterfront takes a while. A car matters once you are college age.</p>"));
+      if (state.age < 18) body.appendChild(el("<p class='muted'>You can look now. Buying a car waits until college age, after you talk with your instructor.</p>"));
       Data.CARS[state.mode].forEach((car) => {
-        const card = el("<div class='choice" + (state.plans.car === car.id ? " planned" : "") + "'><strong>" + car.name + "</strong><span class='muted'>" + car.blurb + "</span><span>Cash " + Sim.money(car.price) + " · finance down " + Sim.money(car.down) + "</span></div>");
+        const card = el("<div class='choice" + (state.choices.car === car.id ? " planned" : "") + "'><strong>" + car.name + "</strong><span class='muted'>" + car.blurb + "</span><span>Cash " + Sim.money(car.price) + " · finance down " + Sim.money(car.down) + "</span></div>");
         card.appendChild(button("Pay cash", "car-cash-" + car.id, () => handlers.car(car.id, "cash")));
         card.appendChild(button("Finance", "car-finance-" + car.id, () => handlers.car(car.id, "finance"), true));
         body.appendChild(card);
@@ -192,9 +152,9 @@
     }
 
     if (placeId === "housing") {
-      body.appendChild(el("<p>Housing Office for renting or buying. You can follow your childhood plan or change it.</p>"));
+      body.appendChild(el("<p>Housing Office for living more on your own. Talk with your instructor first if you have not reached college age.</p>"));
       Data.HOUSING[state.mode].forEach((home) => {
-        const card = el("<div class='choice" + (state.plans.housing === home.id || state.housingId === home.id ? " planned" : "") + "'><strong>" + home.name + "</strong><span class='muted'>" + home.blurb + "</span></div>");
+        const card = el("<div class='choice" + (state.choices.housing === home.id || state.housingId === home.id ? " planned" : "") + "'><strong>" + home.name + "</strong><span class='muted'>" + home.blurb + "</span></div>");
         card.appendChild(button(home.id === "family" ? "Stay with family" : home.kind === "rent" ? "Rent" : "Buy", "housing-" + home.id, () => handlers.housing(home.id)));
         body.appendChild(card);
       });
@@ -202,7 +162,8 @@
     }
 
     if (placeId === "jobs") {
-      body.appendChild(el("<p>Downtown jobs. Planned job: " + Sim.planSummary(state).job + ".</p>"));
+      const path = Sim.pathOf(state);
+      body.appendChild(el("<p>Downtown jobs." + (path ? " Your path: " + path.name + "." : " College and work paths wait until college age.") + "</p>"));
       Data.JOBS[state.mode].forEach((job) => {
         const card = el("<div class='choice'><strong>" + job.name + "</strong><span class='muted'>" + job.blurb + " Pay " + Sim.money(job.wage) + "/hour.</span></div>");
         card.appendChild(button(state.jobId === job.id ? "Work a shift" : "Take this job", "desk-job-" + job.id, () => handlers.job(job.id)));
@@ -238,5 +199,5 @@
     return body;
   }
 
-  root.SeattleUI = { renderPlace, renderPlan, renderMoney };
+  root.SeattleUI = { renderPlace, renderTalk, renderMoney };
 })(typeof window !== "undefined" ? window : globalThis);

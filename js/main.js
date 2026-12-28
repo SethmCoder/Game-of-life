@@ -1,8 +1,4 @@
 (async function () {
-  if (!window.THREE) {
-    const THREE = await import("three");
-    window.THREE = THREE;
-  }
   if (!window.SeattleWorld) await import("./world.js");
   if (!window.SeattleUI) await import("./ui.js");
 
@@ -10,7 +6,7 @@
   const UI = window.SeattleUI;
   const Data = window.SeattleData;
   const Quotes = window.SeattleQuotes;
-  const SAVE_KEY = "seattle-life-v3";
+  const SAVE_KEY = "seattle-life-v4";
 
   const titleScreen = document.getElementById("title-screen");
   const gameScreen = document.getElementById("game-screen");
@@ -62,24 +58,22 @@
   function drawMinimap() {
     if (!world) return;
     mapCtx.clearRect(0, 0, 160, 120);
-    mapCtx.fillStyle = "#1d3d4c";
+    mapCtx.fillStyle = "#8fbc8a";
     mapCtx.fillRect(0, 0, 160, 120);
-    mapCtx.fillStyle = "#2c6d8e";
-    mapCtx.fillRect(0, 18, 28, 84);
-    mapCtx.fillStyle = "#6a875c";
-    mapCtx.fillRect(28, 10, 124, 100);
-    mapCtx.fillStyle = "#c9d3da";
+    mapCtx.fillStyle = "#3e7ea6";
+    mapCtx.fillRect(0, 0, 16, 120);
+    mapCtx.fillStyle = "#e8eef2";
     mapCtx.font = "10px sans-serif";
-    mapCtx.fillText("Bay", 4, 28);
-    mapCtx.fillText("Pike", 30, 48);
-    mapCtx.fillText("Downtown", 52, 62);
-    mapCtx.fillText("Hill", 112, 58);
-    mapCtx.fillText("Cars", 70, 104);
-    const px = 28 + ((world.player.x + 50) / 400) * 124;
-    const pz = 10 + ((world.player.z + 80) / 280) * 100;
+    mapCtx.fillText("Pike", 20, 58);
+    mapCtx.fillText("Downtown", 48, 62);
+    mapCtx.fillText("Hill", 104, 58);
+    mapCtx.fillText("UW", 124, 28);
+    mapCtx.fillText("Cars", 62, 104);
+    const px = (world.player.x / 1680) * 160;
+    const py = (world.player.z / 1120) * 120;
     mapCtx.fillStyle = "#f2c14e";
     mapCtx.beginPath();
-    mapCtx.arc(Math.max(6, Math.min(154, px)), Math.max(6, Math.min(114, pz)), 4, 0, Math.PI * 2);
+    mapCtx.arc(Math.max(6, Math.min(154, px)), Math.max(6, Math.min(114, py)), 4, 0, Math.PI * 2);
     mapCtx.fill();
   }
 
@@ -105,7 +99,7 @@
     quoteState.ok = !!result.ok;
     quoteState.quotes = result.quotes || {};
     quoteState.error = result.ok ? "" : (result.error || "Quotes unavailable. No price is invented.");
-    if (openPlace === "broker" || openPlace === "money") openPanel(openPlace);
+    if (openPlace === "broker" || openPlace === "computer" || openPlace === "money") openPanel(openPlace);
   }
 
   function closePanel() {
@@ -119,6 +113,7 @@
         apply(Sim.answerTalk(state, choiceId));
       },
       openTalk() { openPanel("talk"); },
+      openComputer() { openPanel("computer"); },
       kidItem(id) { apply(Sim.buyKidItem(state, id)); },
       chores() { apply(Sim.doChores(state)); },
       sleep() { apply(Sim.sleep(state)); },
@@ -152,11 +147,12 @@
     openPlace = placeId;
     panel.hidden = false;
     const place = Data.PLACES[placeId];
-    panelKicker.textContent = placeId === "talk" ? "Capitol Hill" : place ? place.district : "Seattle Life";
-    panelTitle.textContent = placeId === "talk" || placeId === "instructor" ? "Instructor" : placeId === "money" ? "Your money" : (place ? place.name : "Place");
+    const talkNode = placeId === "talk" || placeId === "instructor" || placeId === "parents" ? Sim.currentTalk(state) : null;
+    panelKicker.textContent = talkNode ? "Capitol Hill" : place ? place.district : "Seattle Life";
+    panelTitle.textContent = talkNode ? talkNode.speaker : placeId === "money" ? "Your money" : placeId === "computer" ? "Computer" : (place ? place.name : "Place");
     panelBody.innerHTML = "";
-    panelBody.appendChild(UI.renderPlace(placeId, state, quoteState.quotes, quoteState, handlers()));
-    if (placeId === "broker") Sim.lookAtInvesting(state);
+    panelBody.appendChild(UI.renderPlace(placeId === "computer" ? "computer" : placeId, state, quoteState.quotes, quoteState, handlers()));
+    if ((placeId === "computer" || placeId === "broker") && state.hasComputer) Sim.lookAtInvesting(state);
   }
 
   function startGame(mode, saved) {
@@ -192,10 +188,10 @@
       world.update(dt, input);
       world.render();
       districtChip.textContent = world.districtName() + (driving && Sim.canDrive(state) ? " · driving" : " · walking");
-      hintChip.textContent = world.player.x > 168
-        ? "Walk west for downtown, Pike Place, and the waterfront. The car dealer is south."
-        : world.player.x < 22
-          ? "Pike Place and the waterfront. Downtown is east; Capitol Hill is farther east."
+      hintChip.textContent = world.player.x > 900
+        ? "Capitol Hill. Downtown and Pike Place are west. UW is north. The car dealer is south."
+        : world.player.x < 420
+          ? "Pike Place and the waterfront. Downtown and Capitol Hill are east."
           : "Downtown streets. Capitol Hill is east. Pike Place and the bay are west.";
       drawMinimap();
       const near = world.nearestPlace();
@@ -219,7 +215,7 @@
   document.getElementById("btn-how").addEventListener("click", () => {
     document.getElementById("modal").hidden = false;
     document.getElementById("modal-title").textContent = "How to play";
-    document.getElementById("modal-body").innerHTML = "<p>Walk Capitol Hill, downtown, Pike Place, and the waterfront. Talk with the instructor. As a kid, decide food, a small purchase, school, chores, and saving. Grow up through those talks. At college age, choose University of Washington, Seattle Central College, or work, then a car and how to live more on your own. Investing comes later. Stock prices are real quotes labeled Live or Delayed.</p>";
+    document.getElementById("modal-body").innerHTML = "<p>Walk the 2D Seattle map: Capitol Hill, downtown, Pike Place, the University District, and the car dealer. Start by talking with your parents and the instructor. As a kid, decide food, a small purchase, school, chores, and saving. At college age, choose University of Washington, Seattle Central College, or work, then a car and housing. Your parents give you a computer later. Stock trading opens on that computer. Prices are real quotes labeled Live or Delayed.</p>";
   });
   document.getElementById("btn-help").addEventListener("click", () => document.getElementById("btn-how").click());
   document.getElementById("btn-close-modal").addEventListener("click", () => { document.getElementById("modal").hidden = true; });
@@ -236,7 +232,7 @@
     if (!state) return;
     if (event.code === "KeyE") {
       const near = world && world.nearestPlace();
-      if (near) openPanel(near.id === "instructor" ? "talk" : near.id);
+      if (near) openPanel(near.id === "instructor" || near.id === "parents" ? "talk" : near.id);
     }
     if (event.code === "KeyT" || event.code === "KeyP") openPanel("talk");
     if (event.code === "KeyM") openPanel("money");

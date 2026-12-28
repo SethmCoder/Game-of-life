@@ -165,9 +165,10 @@
       invested: 0,
       lookedAtInvesting: false,
       investingIntroduced: false,
+      hasComputer: false,
       pathId: null,
       kidPurchase: null,
-      talkStep: "welcome",
+      talkStep: "parents",
       lessons: { food: false, purchase: false, school: false, chores: false, saving: false },
       choices: { food: null, school: null, car: null, housing: null, path: null },
       notices: [],
@@ -306,7 +307,16 @@
     return ok(state, "You looked at real quotes. Prices are never invented.");
   }
 
+  function giveComputer(state) {
+    if (state.age < 18) return fail("A computer for trading waits until college age.");
+    if (state.hasComputer) return fail("You already have a computer.");
+    state.hasComputer = true;
+    log(state, "Your parents gave you a computer.");
+    return ok(state, "You have a computer. Stock trading opens on it. Prices stay Live or Delayed.");
+  }
+
   function tradeStock(state, symbol, dollars, side, quote) {
+    if (!state.hasComputer) return fail("Stock trading waits until you have a computer.");
     if (!state.investingIntroduced) return fail("Investing waits until your instructor brings it up.");
     if (state.age < 18) return fail("Buying stocks waits until college age.");
     if (!quote || !quote.ok || !(quote.price > 0)) {
@@ -534,6 +544,11 @@
     const cc = Data.PATHS[state.mode].find((p) => p.id === "seattlecentral");
     const work = Data.PATHS[state.mode].find((p) => p.id === "work");
 
+    if (step === "parents") {
+      return talkNode("Parents", "You are 10 and you live with us on Capitol Hill. We will help with home and food. Your instructor will talk you through choices. Start with small kid choices. A computer for stocks comes later.", [
+        { id: "parents-ok", label: "Okay. I will talk with the instructor" },
+      ]);
+    }
     if (step === "welcome") {
       return talkNode("Instructor", "Hi. I will walk you through life choices while you grow up in Seattle. You are 10. We will start with kid-scale choices: food, what to buy, school, chores, and saving. Cars, college, and living on your own wait until you are older.", [
         { id: "start", label: "Okay, let's start" },
@@ -651,15 +666,20 @@
         { id: "home-later", label: "Decide housing later" },
       ]);
     }
+    if (step === "computer") {
+      return talkNode("Parents", "You are older now, so we got you a computer. You can use it at home to look at stocks. Trading was not open when you were a kid.", [
+        { id: "get-computer", label: "Take the computer" },
+      ]);
+    }
     if (step === "invest") {
-      return talkNode("Instructor", "Now that the first purchases and the college-age choices are underway, we can talk about investing. A stock is a small piece of a company. Seattle names include Starbucks, Amazon, Microsoft, and Costco. Prices come from real quotes and are labeled Live or Delayed. If a quote is missing, no price is invented.", [
+      return talkNode("Instructor", "Now that you have a computer, we can talk about investing. A stock is a small piece of a company. Seattle names include Starbucks, Amazon, Microsoft, and Costco. Prices come from real quotes and are labeled Live or Delayed. If a quote is missing, no price is invented.", [
         { id: "invest-open", label: "I understand. Open investing" },
       ]);
     }
     if (step === "done") {
       const path = pathOf(state);
       const car = carOf(state);
-      return talkNode("Instructor", "You can keep walking the city. Cash, savings, debt, and monthly costs stay on the screen. " + (path ? "Your path is " + path.name + ". " : "") + (car ? "You have the " + car.name + ". " : "You do not have a car. ") + "Pacific Brokerage shows real quotes when you want to invest.", [
+      return talkNode("Instructor", "You can keep walking the Seattle area. Cash, savings, debt, and monthly costs stay on the screen. " + (path ? "Your path is " + path.name + ". " : "") + (car ? "You have the " + car.name + ". " : "You do not have a car. ") + (state.hasComputer ? "Use the computer at home to trade stocks." : ""), [
         { id: "talk-again", label: "Talk again" },
       ]);
     }
@@ -669,7 +689,11 @@
   }
 
   function answerTalk(state, choiceId) {
-    const step = state.talkStep || "welcome";
+    const step = state.talkStep || "parents";
+    if (choiceId === "parents-ok" && step === "parents") {
+      state.talkStep = "welcome";
+      return ok(state, "Your parents send you to the instructor.");
+    }
     if (choiceId === "start" && step === "welcome") {
       state.talkStep = "food";
       return ok(state, "The instructor starts with food and money.");
@@ -775,24 +799,31 @@
     if (step === "home" && choiceId === "home-family") {
       const housed = chooseHousing(state, "family");
       if (!housed.ok) return housed;
-      state.talkStep = "invest";
+      state.talkStep = "computer";
       return housed;
     }
     if (step === "home" && choiceId === "home-studio") {
       const housed = chooseHousing(state, "studio");
       if (!housed.ok) return housed;
-      state.talkStep = "invest";
+      state.talkStep = "computer";
       return housed;
     }
     if (step === "home" && choiceId === "home-later") {
+      state.talkStep = "computer";
+      return ok(state, "Housing can wait. Your parents have something for you.");
+    }
+    if (step === "computer" && choiceId === "get-computer") {
+      const given = giveComputer(state);
+      if (!given.ok) return given;
       state.talkStep = "invest";
-      return ok(state, "Housing can wait. Next is investing.");
+      return given;
     }
     if (step === "invest" && choiceId === "invest-open") {
+      if (!state.hasComputer) return fail("Get the computer from your parents first.");
       state.investingIntroduced = true;
       state.talkStep = "done";
       log(state, "The instructor introduced investing.");
-      return ok(state, "Investing is open. Quotes stay Live or Delayed, and missing prices are never invented.");
+      return ok(state, "Investing is open on your computer. Quotes stay Live or Delayed, and missing prices are never invented.");
     }
     if (choiceId === "talk-again") {
       if (state.stage === "child" && !kidLessonsReady(state)) state.talkStep = state.lessons.food ? state.talkStep : "food";
@@ -802,17 +833,18 @@
   }
 
   function ensureTalk(state) {
-    if (!state.talkStep) state.talkStep = "welcome";
+    if (!state.talkStep) state.talkStep = "parents";
     if (!state.lessons) state.lessons = { food: false, purchase: false, school: false, chores: false, saving: false };
     if (!state.choices) state.choices = { food: null, school: null, car: null, housing: null, path: null };
     if (state.investingIntroduced == null) state.investingIntroduced = false;
+    if (state.hasComputer == null) state.hasComputer = false;
   }
 
   root.SeattleSim = {
     money, roundCash, debtOf, portfolioValue, netWorth, monthlyCosts, minimumPayment,
     createGame, buyKidItem, kidLessonsReady, attendSchool, doChores, buyMeal,
     deposit, withdraw, openCredit, payCredit, takeJob, workShift, lookAtInvesting,
-    tradeStock, buyCar, chooseHousing, choosePath, setInsurance, welcomeChild, declineChild,
+    giveComputer, tradeStock, buyCar, chooseHousing, choosePath, setInsurance, welcomeChild, declineChild,
     growUp, sleep, canDrive, calendarLabel, lifeSummary, currentTalk, answerTalk, ensureTalk,
     housingOf, jobOf, carOf, pathOf,
   };

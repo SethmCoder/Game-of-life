@@ -23,9 +23,11 @@ function assert(cond, message) {
 const state = Sim.createGame("easy");
 assert(state.age === 10 && state.stage === "child", "starts as a child");
 assert(state.foodDays === 0 && state.hungry, "fresh start has no food at home");
-assert(Sim.currentTalk(state).text.indexOf("instructor") >= 0 || Sim.currentTalk(state).speaker === "Instructor", "starts with instructor talk");
+assert(Sim.currentTalk(state).speaker === "Parents", "starts by talking with parents");
+assert(Sim.answerTalk(state, "parents-ok").ok && Sim.currentTalk(state).speaker === "Instructor", "parents send the kid to the instructor");
 assert(!Sim.takeJob(state, "cafe").ok, "child cannot take a teen job");
-assert(!Sim.tradeStock(state, "SBUX", 10, "buy", { ok: true, price: 100, timing: "Live" }).ok, "child cannot buy stock before investing talk");
+assert(!state.hasComputer, "fresh start has no computer");
+assert(!Sim.tradeStock(state, "SBUX", 10, "buy", { ok: true, price: 100, timing: "Live" }).ok, "child cannot buy stock before a computer");
 assert(!Sim.buyCar(state, "hatch", "cash").ok, "child cannot buy a car");
 assert(!Sim.chooseHousing(state, "studio").ok, "child cannot rent a home");
 assert(!Sim.choosePath(state, "uw").ok, "child cannot choose college");
@@ -69,11 +71,14 @@ state.cash = Math.max(state.cash, 80);
 assert(Sim.answerTalk(state, "finance-car").ok && state.carId === "hatch", "college age can buy the chosen car");
 assert(Sim.canDrive(state), "car owner at college age can drive");
 assert(Sim.answerTalk(state, "home-family").ok && state.housingId === "family", "can choose how to live");
+assert(!state.hasComputer && state.talkStep === "computer", "computer comes after housing talk");
+assert(!Sim.tradeStock(state, "SBUX", 10, "buy", quote).ok, "stocks stay closed before the computer");
+assert(Sim.answerTalk(state, "get-computer").ok && state.hasComputer, "parents give a computer at college age");
 assert(!state.investingIntroduced, "investing is still closed before that talk");
 assert(Sim.answerTalk(state, "invest-open").ok && state.investingIntroduced, "instructor introduces investing later");
 state.cash = Math.max(state.cash, 40);
 const beforeBuy = state.cash;
-assert(Sim.tradeStock(state, "SBUX", 10, "buy", quote).ok && state.cash === beforeBuy - 10, "stock buy spends cash after investing talk");
+assert(Sim.tradeStock(state, "SBUX", 10, "buy", quote).ok && state.cash === beforeBuy - 10, "stock buy spends cash after the computer");
 assert(Math.abs(state.holdings.SBUX - 10 / 106.66) < 1e-9, "shares follow the quoted price");
 assert(!Sim.tradeStock(state, "AMZN", 10, "buy", { ok: false }).ok, "trade without a real quote is refused");
 
@@ -85,6 +90,7 @@ assert(Sim.openCredit(state).ok && state.creditOpen, "college age can open credi
 assert(Sim.welcomeChild(state).ok && state.hasChild, "having a child is optional and recorded");
 
 const other = Sim.createGame("easy");
+Sim.answerTalk(other, "parents-ok");
 Sim.answerTalk(other, "start");
 Sim.answerTalk(other, "food-snack");
 Sim.answerTalk(other, "food-later");

@@ -3,12 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Seattle Life — Grow Up in a 3D City</title>
+  <title>Seattle Life — Grow Up in Seattle</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%231f6f8b'/><path d='M32 8 L38 28 L32 24 L26 28 Z' fill='%23f4f7fb'/><rect x='28' y='28' width='8' height='22' fill='%23d9dde2'/><ellipse cx='32' cy='30' rx='16' ry='6' fill='%23e8eef4'/></svg>" />
   <link rel="stylesheet" href="css/style.css" />
-  <script type="importmap">
-    { "imports": { "three": "./vendor/three.module.js" } }
-  </script>
 </head>
 <body>
   <div id="app">
@@ -16,22 +13,22 @@
       <div class="title-card">
         <p class="eyebrow">A walkable money life</p>
         <h1>Seattle Life</h1>
-        <p class="lede">Start as a kid on Capitol Hill. An instructor talks you through life choices. As a kid you decide food, a small purchase, school, chores, and saving. College, a car, and living more on your own wait until college age. Stock prices come from real quotes and are labeled Live or Delayed.</p>
+        <p class="lede">Start as a kid living with your parents on Capitol Hill. Walk a simple 2D Seattle map. An instructor talks you through life choices. Kid choices come first. College, a car, a computer, and stock trading wait until later. Stock prices come from real quotes and are labeled Live or Delayed.</p>
         <div class="mode-grid">
           <button type="button" class="mode-card" data-mode="easy" data-testid="mode-easy">
             <strong>Kid Budget</strong>
-            <span>Smaller prices. Start at 10, talk with the instructor, and learn with gentler money.</span>
+            <span>Smaller prices. Start at 10 with your parents, talk with the instructor, and learn with gentler money.</span>
           </button>
           <button type="button" class="mode-card" data-mode="hard" data-testid="mode-hard">
             <strong>Real Seattle Bills</strong>
-            <span>Same city and life path, tighter allowance, taxes, and higher housing costs.</span>
+            <span>Same Seattle map and life path, tighter allowance, taxes, and higher housing costs.</span>
           </button>
         </div>
         <div class="title-actions">
           <button type="button" id="btn-continue" class="ghost" hidden data-testid="continue-game">Continue saved life</button>
           <button type="button" id="btn-how" class="ghost">How to play</button>
         </div>
-        <p class="fine">WASD or arrows to walk. Drag to look. E to talk or go in. T talks to the instructor. F drives after you own a car. M opens money.</p>
+        <p class="fine">WASD or arrows to walk. E to talk or go in. T talks with parents or the instructor. F drives after you own a car. M opens money.</p>
       </div>
     </section>
 
@@ -56,10 +53,10 @@
       </header>
 
       <div class="stage">
-        <canvas id="city" data-testid="city-canvas" aria-label="Walkable 3D Seattle district"></canvas>
+        <canvas id="city" data-testid="city-canvas" aria-label="Walkable 2D Seattle map"></canvas>
         <div id="district-chip" class="district-chip" data-testid="district">Capitol Hill</div>
-        <div id="plan-chip" class="plan-chip" data-testid="plan-chip">Talk with the instructor about kid choices.</div>
-        <div id="hint-chip" class="hint-chip" data-testid="hint-chip">Downtown, Pike Place, and the waterfront are west of Capitol Hill.</div>
+        <div id="plan-chip" class="plan-chip" data-testid="plan-chip">Talk with your parents and the instructor about kid choices.</div>
+        <div id="hint-chip" class="hint-chip" data-testid="hint-chip">Pike Place and downtown are west of Capitol Hill. UW is north.</div>
         <canvas id="minimap" class="minimap" width="160" height="120" aria-label="District map"></canvas>
         <div id="place-prompt" class="place-prompt" hidden>
           <span id="place-name"></span>
@@ -101,8 +98,6 @@
   <script src="js/quotes.js"></script>
   <script src="js/sim.js"></script>
   <script type="module">
-    import * as THREE from "three";
-    window.THREE = THREE;
     await import("./js/world.js");
     await import("./js/ui.js");
     await import("./js/main.js");

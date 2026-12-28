@@ -145,21 +145,23 @@
   ];
 
   const PLACES = {
-    instructor: { id: "instructor", name: "Instructor", district: "Capitol Hill", x: 246, z: 16, doorX: 246, doorZ: 18 },
-    shop: { id: "shop", name: "Broadway Corner", district: "Capitol Hill", x: 270, z: 28, doorX: 270, doorZ: 34 },
-    family: { id: "family", name: "Family House", district: "Capitol Hill", x: 252, z: 8, doorX: 252, doorZ: 14 },
-    school: { id: "school", name: "Capitol Hill Elementary", district: "Capitol Hill", x: 292, z: 42, doorX: 292, doorZ: 52 },
-    highschool: { id: "highschool", name: "Garfield High School", district: "Capitol Hill", x: 318, z: -26, doorX: 318, doorZ: -18 },
-    studio: { id: "studio", name: "Capitol Hill studio", district: "Capitol Hill", x: 268, z: 52, doorX: 268, doorZ: 62 },
-    cottage: { id: "cottage", name: "Ballard cottage", district: "Ballard edge", x: 300, z: -42, doorX: 300, doorZ: -32 },
-    condo: { id: "condo", name: "Belltown condo", district: "Belltown", x: 25, z: -48, doorX: 25, doorZ: -38 },
-    housing: { id: "housing", name: "Housing Office", district: "Downtown", x: 25, z: 36, doorX: 25, doorZ: 46 },
-    bank: { id: "bank", name: "Downtown Bank", district: "Downtown", x: 115, z: 36, doorX: 115, doorZ: 46 },
-    broker: { id: "broker", name: "Pacific Brokerage", district: "Downtown", x: 85, z: -28, doorX: 85, doorZ: -18 },
-    jobs: { id: "jobs", name: "Downtown Jobs Desk", district: "Downtown", x: 145, z: -28, doorX: 145, doorZ: -18 },
-    pike: { id: "pike", name: "Pike Place Market", district: "Pike Place", x: -2, z: 26, doorX: -2, doorZ: 16 },
-    dealer: { id: "dealer", name: "Stewart Street Motors", district: "Auto row", x: 118, z: 176, doorX: 118, doorZ: 166 },
-    waterfront: { id: "waterfront", name: "Seattle Waterfront", district: "Waterfront", x: -62, z: 8, doorX: -62, doorZ: 8 },
+    parents: { id: "parents", name: "Parents", district: "Capitol Hill", x: 1124, z: 592, doorX: 1124, doorZ: 624, w: 70, h: 44, color: "#e7c7a4" },
+    instructor: { id: "instructor", name: "Instructor", district: "Capitol Hill", x: 1028, z: 592, doorX: 1028, doorZ: 620, w: 52, h: 36, color: "#f0d7a2" },
+    family: { id: "family", name: "Family House", district: "Capitol Hill", x: 1124, z: 478, doorX: 1124, doorZ: 512, w: 84, h: 52, color: "#efd2ae" },
+    shop: { id: "shop", name: "Broadway Corner", district: "Capitol Hill", x: 1168, z: 668, doorX: 1168, doorZ: 698, w: 72, h: 42, color: "#d7b48c" },
+    school: { id: "school", name: "Capitol Hill Elementary", district: "Capitol Hill", x: 1248, z: 468, doorX: 1248, doorZ: 502, w: 96, h: 50, color: "#d9c3a4" },
+    highschool: { id: "highschool", name: "Garfield High School", district: "Capitol Hill", x: 1248, z: 640, doorX: 1248, doorZ: 676, w: 100, h: 54, color: "#cbb79a" },
+    seattlecentral: { id: "seattlecentral", name: "Seattle Central College", district: "Capitol Hill", x: 960, z: 418, doorX: 960, doorZ: 452, w: 120, h: 52, color: "#c5d5e4" },
+    studio: { id: "studio", name: "Capitol Hill studio", district: "Capitol Hill", x: 1160, z: 400, doorX: 1160, doorZ: 430, w: 64, h: 40, color: "#e4c9a8" },
+    uw: { id: "uw", name: "University of Washington", district: "University District", x: 1240, z: 180, doorX: 1240, doorZ: 214, w: 130, h: 64, color: "#cbb6d8" },
+    cottage: { id: "cottage", name: "Ballard cottage", district: "Ballard", x: 540, z: 140, doorX: 540, doorZ: 168, w: 64, h: 42, color: "#e0c4a0" },
+    condo: { id: "condo", name: "Belltown condo", district: "Belltown", x: 400, z: 310, doorX: 400, doorZ: 338, w: 64, h: 44, color: "#c9d5e0" },
+    housing: { id: "housing", name: "Housing Office", district: "Downtown", x: 560, z: 470, doorX: 560, doorZ: 500, w: 72, h: 44, color: "#d8cfc2" },
+    bank: { id: "bank", name: "Downtown Bank", district: "Downtown", x: 680, z: 470, doorX: 680, doorZ: 500, w: 70, h: 44, color: "#d5dde4" },
+    jobs: { id: "jobs", name: "Downtown Jobs Desk", district: "Downtown", x: 760, z: 600, doorX: 760, doorZ: 630, w: 78, h: 44, color: "#d9d1c4" },
+    pike: { id: "pike", name: "Pike Place Market", district: "Pike Place", x: 340, z: 510, doorX: 340, doorZ: 542, w: 100, h: 56, color: "#e2b48a" },
+    dealer: { id: "dealer", name: "Stewart Street Motors", district: "Auto row", x: 700, z: 900, doorX: 700, doorZ: 932, w: 110, h: 54, color: "#cfd6dc" },
+    waterfront: { id: "waterfront", name: "Seattle Waterfront", district: "Waterfront", x: 250, z: 690, doorX: 250, doorZ: 718, w: 90, h: 40, color: "#b9cdd8" },
   };
 
   root.SeattleData = {

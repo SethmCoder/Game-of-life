@@ -1,8 +1,8 @@
 # Seattle Life
 
-A browser life sim about growing up and money in a walkable 3D Seattle district. You start as a kid on Capitol Hill. An instructor talks you through choices as you age. Kid choices come first. College, a car, and living more on your own wait until college age.
+A browser life sim about growing up and money on a simple 2D Seattle map. You start as a kid living with your parents on Capitol Hill. An instructor talks you through choices as you age. Kid choices come first. College, a car, living more on your own, and a computer for stock trading wait until later.
 
-This is a stylized, place-accurate district, not a full photoreal Seattle. You can walk Capitol Hill streets on a hill, downtown avenues with sidewalks and storefronts, Pike Place Market, the waterfront pier on Elliott Bay, and the Space Needle.
+The map covers Capitol Hill, Pike Place, downtown, the University District, Ballard, the waterfront, and a south car dealer. You can walk, or ride after you have a car.
 
 ## Play
 
@@ -12,19 +12,19 @@ Open `index.html`, or serve the folder:
 python3 -m http.server 8000
 ```
 
-- Walk with WASD or arrow keys. Drag to look.
+- Walk with WASD or arrow keys.
 - Press E, or Go in, at a gold marker.
-- T talks to the instructor. M opens money. F drives after you own a car at college age.
+- T talks with your parents or the instructor. M opens money. F drives after you own a car at college age.
 
-As a kid the instructor helps you decide food, a small purchase, school, chores or allowance, and saving. At college age the instructor asks which path to take: University of Washington, Seattle Central College, or going to work. Then you decide whether and which car to get, and how to live more on your own. Investing comes after those first choices. Prices stay Live or Delayed, and no price is invented.
+As a kid the instructor helps you decide food, a small purchase, school, chores or allowance, and saving. At college age the instructor asks which path to take: University of Washington, Seattle Central College, or going to work. Then you decide whether and which car to get, and how to live more on your own. Your parents give you a computer after that. Stock trading opens on the computer. Prices stay Live or Delayed, and no price is invented.
 
-Places in the district:
+Places on the map:
 
-- Capitol Hill: instructor, family house, Broadway Corner shop, elementary school, Garfield High, studio rental
-- Downtown: Pacific Brokerage, bank, jobs desk, housing office, Belltown condo
+- Capitol Hill: parents, instructor, family house, Broadway Corner shop, elementary school, Garfield High, Seattle Central College, studio rental
+- Downtown: bank, jobs desk, housing office, Belltown condo
 - Pike Place Market: food and teen jobs
-- Waterfront: Elliott Bay pier and the Great Wheel
-- Seattle Center: Space Needle
+- University District: University of Washington
+- Waterfront: Elliott Bay
 - Stewart Street Motors: cars, far enough that walking takes time
 
 Stock prices come from the CNBC public quote feed. Each quote is labeled Live or Delayed. If a quote cannot be fetched, the game says so and does not invent a price.

@@ -54,13 +54,15 @@
 
   function renderPlace(placeId, state, quotes, quoteState, handlers) {
     const body = document.createDocumentFragment();
-    if (placeId === "talk" || placeId === "instructor") return renderTalk(state, handlers);
+    if (placeId === "talk" || placeId === "instructor" || placeId === "parents") return renderTalk(state, handlers);
     if (placeId === "money") return renderMoney(state, quotes);
 
     if (placeId === "family" || placeId === "studio" || placeId === "condo" || placeId === "cottage") {
-      body.appendChild(el("<p>Home is where you sleep and talk through the next choice. Food days: " + state.foodDays + ".</p>"));
-      body.appendChild(button("Talk to the instructor", "home-talk", handlers.openTalk));
+      body.appendChild(el("<p>Home is where you live with your parents, sleep, and use a computer later. Food days: " + state.foodDays + ".</p>"));
+      body.appendChild(button("Talk with parents and the instructor", "home-talk", handlers.openTalk));
       if (state.stage === "child") body.appendChild(button("Do chores for allowance", "do-chores", handlers.chores));
+      if (state.hasComputer) body.appendChild(button("Use the computer", "use-computer", handlers.openComputer));
+      else body.appendChild(el("<p class='muted'>You do not have a computer yet. Stock trading stays closed.</p>"));
       body.appendChild(button("Sleep", "sleep", handlers.sleep));
       if (state.stage === "adult") {
         body.appendChild(button("Have a child", "have-child", handlers.haveChild, true));
@@ -87,6 +89,12 @@
       return body;
     }
 
+    if (placeId === "uw" || placeId === "seattlecentral") {
+      const path = Sim.pathOf(state);
+      body.appendChild(el("<p>" + (placeId === "uw" ? "University of Washington is a large public university in the University District." : "Seattle Central College is a community college on Capitol Hill.") + (path ? " Your path: " + path.name + "." : " College choices wait until college age.") + "</p>"));
+      return body;
+    }
+
     if (placeId === "pike") {
       body.appendChild(el("<p>Pike Place Market sells food. A snack is not a meal.</p>"));
       Data.FOODS[state.mode].forEach((food) => {
@@ -104,10 +112,14 @@
       return body;
     }
 
-    if (placeId === "broker") {
-      body.appendChild(el("<p>Pacific Brokerage shows real quotes. Each price is labeled Live or Delayed. If a quote cannot be fetched, trading pauses and no price is invented.</p>"));
+    if (placeId === "broker" || placeId === "computer") {
+      if (!state.hasComputer) {
+        body.appendChild(el("<p>Stock trading waits until your parents give you a computer. It is not open at the start.</p>"));
+        return body;
+      }
+      body.appendChild(el("<p>Your computer shows real quotes. Each price is labeled Live or Delayed. The amount box is dollars to spend, not a share count. If a quote cannot be fetched, trading pauses and no price is invented.</p>"));
       if (!state.investingIntroduced) {
-        body.appendChild(el("<p class='muted'>Your instructor will bring up investing after the first kid choices. You can look, and buying waits until that talk.</p>"));
+        body.appendChild(el("<p class='muted'>Talk with your instructor about investing before you trade.</p>"));
       }
       if (quoteState.loading) body.appendChild(el("<p>Fetching quotes…</p>"));
       if (quoteState.error) body.appendChild(el("<p class='muted'>" + quoteState.error + "</p>"));

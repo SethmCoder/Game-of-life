@@ -1,266 +1,410 @@
-(async function () {
-  if (!window.SeattleWorld) await import("./world.js");
-  if (!window.SeattleUI) await import("./ui.js");
-
-  const Sim = window.SeattleSim;
-  const UI = window.SeattleUI;
-  const Data = window.SeattleData;
-  const Quotes = window.SeattleQuotes;
-  const SAVE_KEY = "seattle-life-v4";
-
-  const titleScreen = document.getElementById("title-screen");
-  const gameScreen = document.getElementById("game-screen");
-  const canvas = document.getElementById("city");
-  const panel = document.getElementById("panel");
-  const panelBody = document.getElementById("panel-body");
-  const panelTitle = document.getElementById("panel-title");
-  const panelKicker = document.getElementById("panel-kicker");
-  const toastEl = document.getElementById("toast");
-  const promptEl = document.getElementById("place-prompt");
-  const placeName = document.getElementById("place-name");
-  const districtChip = document.getElementById("district-chip");
-  const planChip = document.getElementById("plan-chip");
-  const hintChip = document.getElementById("hint-chip");
-  const minimap = document.getElementById("minimap");
-  const mapCtx = minimap.getContext("2d");
+(function () {
+  const E = window.LifeEngine;
+  const C = window.LifeContent;
+  const UI = window.LifeUI;
+  const NAV = ["Overview", "Career", "Education", "Housing", "Vehicles", "Finances", "Investments", "Business", "Relationships", "Activities", "Events", "Timeline", "Goals", "Settings"];
+  const SAVE_PREFIX = "life-sim-slot-";
 
   let state = null;
-  let world = null;
-  let keys = {};
-  let touch = {};
-  let openPlace = null;
-  let toastTimer = 0;
-  let quoteState = { loading: false, ok: false, quotes: {}, error: "" };
-  let last = performance.now();
-  let driving = false;
+  let view = "Overview";
+  let filters = { industry: "", location: "", remote: false, q: "" };
 
-  function save() {
-    if (!state || !world) return;
-    localStorage.setItem(SAVE_KEY, JSON.stringify({
-      state,
-      player: { x: world.player.x, z: world.player.z, yaw: world.player.yaw },
-      driving,
-    }));
+  const titleScreen = document.getElementById("title-screen");
+  const createScreen = document.getElementById("create-screen");
+  const gameScreen = document.getElementById("game-screen");
+  const viewEl = document.getElementById("view");
+  const modal = document.getElementById("modal");
+
+  function slots() {
+    return [1, 2, 3].map((n) => {
+      try { return { n, data: JSON.parse(localStorage.getItem(SAVE_PREFIX + n) || "null") }; }
+      catch (err) { return { n, data: null }; }
+    });
   }
 
-  function load() {
-    try { return JSON.parse(localStorage.getItem(SAVE_KEY) || "null"); }
-    catch (err) { return null; }
-  }
-
-  function toast(message) {
-    toastEl.hidden = false;
-    toastEl.textContent = message;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3600);
-  }
-
-  function drawMinimap() {
-    if (!world) return;
-    mapCtx.clearRect(0, 0, 160, 120);
-    mapCtx.fillStyle = "#8fbc8a";
-    mapCtx.fillRect(0, 0, 160, 120);
-    mapCtx.fillStyle = "#3e7ea6";
-    mapCtx.fillRect(0, 0, 16, 120);
-    mapCtx.fillStyle = "#e8eef2";
-    mapCtx.font = "10px sans-serif";
-    mapCtx.fillText("Pike", 20, 58);
-    mapCtx.fillText("Downtown", 48, 62);
-    mapCtx.fillText("Hill", 104, 58);
-    mapCtx.fillText("UW", 124, 28);
-    mapCtx.fillText("Cars", 62, 104);
-    const px = (world.player.x / 1680) * 160;
-    const py = (world.player.z / 1120) * 120;
-    mapCtx.fillStyle = "#f2c14e";
-    mapCtx.beginPath();
-    mapCtx.arc(Math.max(6, Math.min(154, px)), Math.max(6, Math.min(114, py)), 4, 0, Math.PI * 2);
-    mapCtx.fill();
-  }
-
-  function refreshHud() {
-    document.getElementById("hud-cash").textContent = Sim.money(state.cash);
-    document.getElementById("hud-savings").textContent = Sim.money(state.savings);
-    document.getElementById("hud-debt").textContent = Sim.money(Sim.debtOf(state));
-    document.getElementById("hud-costs").textContent = Sim.money(Sim.monthlyCosts(state).total);
-    document.getElementById("hud-age").textContent = String(state.age);
-    document.getElementById("hud-calendar").textContent = Sim.calendarLabel(state);
-    planChip.textContent = Sim.lifeSummary(state);
-    if (world) {
-      world.setStage(state.stage);
-      districtChip.textContent = world.districtName() + (driving ? " · driving" : " · walking");
-    }
-  }
-
-  async function refreshQuotes() {
-    quoteState.loading = true;
-    quoteState.error = "";
-    const result = await Quotes.fetchQuotes(Data.STOCKS.map((s) => s.symbol));
-    quoteState.loading = false;
-    quoteState.ok = !!result.ok;
-    quoteState.quotes = result.quotes || {};
-    quoteState.error = result.ok ? "" : (result.error || "Quotes unavailable. No price is invented.");
-    if (openPlace === "broker" || openPlace === "computer" || openPlace === "money") openPanel(openPlace);
-  }
-
-  function closePanel() {
-    openPlace = null;
-    panel.hidden = true;
-  }
-
-  function handlers() {
-    return {
-      talk(choiceId) {
-        apply(Sim.answerTalk(state, choiceId));
-      },
-      openTalk() { openPanel("talk"); },
-      openComputer() { openPanel("computer"); },
-      kidItem(id) { apply(Sim.buyKidItem(state, id)); },
-      chores() { apply(Sim.doChores(state)); },
-      sleep() { apply(Sim.sleep(state)); },
-      school() { apply(Sim.attendSchool(state)); },
-      food(id) { apply(Sim.buyMeal(state, id)); },
-      job(id) {
-        if (state.jobId === id) apply(Sim.workShift(state));
-        else apply(Sim.takeJob(state, id));
-      },
-      trade(symbol, amount, side) { apply(Sim.tradeStock(state, symbol, amount, side, quoteState.quotes[symbol])); },
-      car(id, how) { apply(Sim.buyCar(state, id, how)); },
-      housing(id) { apply(Sim.chooseHousing(state, id)); },
-      deposit(amount) { apply(Sim.deposit(state, amount)); },
-      withdraw(amount) { apply(Sim.withdraw(state, amount)); },
-      credit() { apply(Sim.openCredit(state)); },
-      payCredit(amount) { apply(Sim.payCredit(state, amount)); },
-      insure(kind, on) { apply(Sim.setInsurance(state, kind, on)); },
-      haveChild() { apply(Sim.welcomeChild(state)); },
-      noChild() { apply(Sim.declineChild(state)); },
-    };
-  }
-
-  function apply(result) {
-    toast(result.message);
-    refreshHud();
-    if (openPlace) openPanel(openPlace);
-    save();
-  }
-
-  function openPanel(placeId) {
-    openPlace = placeId;
-    panel.hidden = false;
-    const place = Data.PLACES[placeId];
-    const talkNode = placeId === "talk" || placeId === "instructor" || placeId === "parents" ? Sim.currentTalk(state) : null;
-    panelKicker.textContent = talkNode ? "Capitol Hill" : place ? place.district : "Seattle Life";
-    panelTitle.textContent = talkNode ? talkNode.speaker : placeId === "money" ? "Your money" : placeId === "computer" ? "Computer" : (place ? place.name : "Place");
-    panelBody.innerHTML = "";
-    panelBody.appendChild(UI.renderPlace(placeId === "computer" ? "computer" : placeId, state, quoteState.quotes, quoteState, handlers()));
-    if ((placeId === "computer" || placeId === "broker") && state.hasComputer) Sim.lookAtInvesting(state);
-  }
-
-  function startGame(mode, saved) {
-    state = saved && saved.state ? saved.state : Sim.createGame(mode);
-    Sim.ensureTalk(state);
-    titleScreen.hidden = true;
-    gameScreen.hidden = false;
-    if (!world) world = window.SeattleWorld.createWorld(canvas);
-    world.resize();
-    if (saved && saved.player) {
-      world.player.x = saved.player.x;
-      world.player.z = saved.player.z;
-    }
-    driving = !!(saved && saved.driving && Sim.canDrive(state));
-    refreshHud();
-    refreshQuotes();
-    save();
-    if (!saved) openPanel("talk");
-    canvas.focus();
-  }
-
-  function tick(now) {
-    const dt = Math.min(0.05, (now - last) / 1000);
-    last = now;
-    if (state && world && !gameScreen.hidden) {
-      const input = {
-        forward: keys.KeyW || keys.ArrowUp || touch.up,
-        back: keys.KeyS || keys.ArrowDown || touch.down,
-        left: keys.KeyA || keys.ArrowLeft || touch.left,
-        right: keys.KeyD || keys.ArrowRight || touch.right,
-        driving: driving && Sim.canDrive(state),
-      };
-      world.update(dt, input);
-      world.render();
-      districtChip.textContent = world.districtName() + (driving && Sim.canDrive(state) ? " · driving" : " · walking");
-      hintChip.textContent = world.player.x > 900
-        ? "Capitol Hill. Downtown and Pike Place are west. UW is north. The car dealer is south."
-        : world.player.x < 420
-          ? "Pike Place and the waterfront. Downtown and Capitol Hill are east."
-          : "Downtown streets. Capitol Hill is east. Pike Place and the bay are west.";
-      drawMinimap();
-      const near = world.nearestPlace();
-      if (near && !openPlace) {
-        promptEl.hidden = false;
-        placeName.textContent = near.name;
-        promptEl.dataset.place = near.id;
-      } else {
-        promptEl.hidden = true;
-      }
-    }
-    requestAnimationFrame(tick);
-  }
-
-  document.querySelectorAll("[data-mode]").forEach((btn) => {
-    btn.addEventListener("click", () => startGame(btn.getAttribute("data-mode")));
-  });
-  const saved = load();
-  if (saved && saved.state) document.getElementById("btn-continue").hidden = false;
-  document.getElementById("btn-continue").addEventListener("click", () => startGame(saved.state.mode, saved));
-  document.getElementById("btn-how").addEventListener("click", () => {
-    document.getElementById("modal").hidden = false;
-    document.getElementById("modal-title").textContent = "How to play";
-    document.getElementById("modal-body").innerHTML = "<p>Walk the 2D Seattle map: Capitol Hill, downtown, Pike Place, the University District, and the car dealer. Start by talking with your parents and the instructor. As a kid, decide food, a small purchase, school, chores, and saving. At college age, choose University of Washington, Seattle Central College, or work, then a car and housing. Your parents give you a computer later. Stock trading opens on that computer. Prices are real quotes labeled Live or Delayed.</p>";
-  });
-  document.getElementById("btn-help").addEventListener("click", () => document.getElementById("btn-how").click());
-  document.getElementById("btn-close-modal").addEventListener("click", () => { document.getElementById("modal").hidden = true; });
-  document.getElementById("btn-close-panel").addEventListener("click", closePanel);
-  document.getElementById("btn-talk").addEventListener("click", () => openPanel("talk"));
-  document.getElementById("btn-money").addEventListener("click", () => openPanel("money"));
-  document.getElementById("btn-interact").addEventListener("click", () => {
-    const id = promptEl.dataset.place;
-    if (id) openPanel(id);
-  });
-
-  window.addEventListener("keydown", (event) => {
-    keys[event.code] = true;
+  function save(slot) {
     if (!state) return;
-    if (event.code === "KeyE") {
-      const near = world && world.nearestPlace();
-      if (near) openPanel(near.id === "instructor" || near.id === "parents" ? "talk" : near.id);
-    }
-    if (event.code === "KeyT" || event.code === "KeyP") openPanel("talk");
-    if (event.code === "KeyM") openPanel("money");
-    if (event.code === "KeyF") {
-      if (!Sim.canDrive(state)) toast("A car waits until college age, and until you own one.");
-      else {
-        driving = !driving;
-        toast(driving ? "Driving. The city is faster by car." : "Walking.");
-        save();
-      }
-    }
-    if (event.code === "Escape") closePanel();
-  });
-  window.addEventListener("keyup", (event) => { keys[event.code] = false; });
-  document.querySelectorAll("[data-dir]").forEach((btn) => {
-    const dir = btn.getAttribute("data-dir");
-    btn.addEventListener("pointerdown", () => { touch[dir] = true; });
-    btn.addEventListener("pointerup", () => { touch[dir] = false; });
-    btn.addEventListener("pointerleave", () => { touch[dir] = false; });
-  });
+    localStorage.setItem(SAVE_PREFIX + (slot || state.slot || 1), JSON.stringify(state));
+  }
 
-  window.SeattleLife = {
-    getState: () => state,
-    getPlayer: () => world && world.player,
-    nearestPlace: () => world && world.nearestPlace(),
-    openPanel,
-    refreshQuotes,
+  function showTitle() {
+    state = null;
+    gameScreen.hidden = true;
+    createScreen.hidden = true;
+    titleScreen.hidden = false;
+    const list = document.getElementById("slot-list");
+    list.innerHTML = "";
+    slots().forEach((slot) => {
+      const row = UI.el("<div class='listing'><strong></strong><span class='muted'></span><div class='row'></div></div>");
+      row.querySelector("strong").textContent = "Slot " + slot.n;
+      row.querySelector("span").textContent = slot.data ? slot.data.name + " · age " + slot.data.age + " · " + E.MONTHS[slot.data.month - 1] + " " + slot.data.year : "Empty";
+      if (slot.data) row.querySelector(".row").appendChild(UI.button("Load", () => start(slot.data)));
+      if (slot.data) row.querySelector(".row").appendChild(UI.button("Delete", () => { localStorage.removeItem(SAVE_PREFIX + slot.n); showTitle(); }, true));
+      list.appendChild(row);
+    });
+  }
+
+  function showCreate() {
+    titleScreen.hidden = true;
+    createScreen.hidden = false;
+    const loc = document.getElementById("create-location");
+    const career = document.getElementById("create-career");
+    loc.innerHTML = C.LOCATIONS.map((l) => "<option value='" + l.id + "'>" + l.name + "</option>").join("");
+    career.innerHTML = C.INDUSTRIES.map((name) => "<option>" + name + "</option>").join("");
+    const scenarios = document.getElementById("scenario-list");
+    scenarios.innerHTML = "";
+    C.SCENARIOS.forEach((scenario, index) => {
+      const btn = UI.button(scenario.name + " — " + scenario.blurb, () => {
+        scenarios.querySelectorAll("button").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        scenarios.dataset.scenario = scenario.id;
+      });
+      btn.className = "scenario" + (index === 0 ? " active" : "");
+      scenarios.appendChild(btn);
+    });
+    scenarios.dataset.scenario = "independent";
+    const interests = document.getElementById("interest-list");
+    interests.innerHTML = "";
+    C.INTERESTS.forEach((interest) => {
+      const label = UI.el("<label class='check'><input type='checkbox' value='" + interest + "'" + (interest === "building" ? " checked" : "") + " /><span>" + interest + "</span></label>");
+      interests.appendChild(label);
+    });
+  }
+
+  function start(saved) {
+    state = saved;
+    state.slot = state.slot || 1;
+    titleScreen.hidden = true;
+    createScreen.hidden = true;
+    gameScreen.hidden = false;
+    view = "Overview";
+    renderNav();
+    render();
+    if (state.pending) showEvent();
+    if (state.ended) showReport();
+  }
+
+  function renderNav() {
+    const nav = document.getElementById("nav");
+    nav.innerHTML = "";
+    NAV.forEach((name) => {
+      const btn = UI.button(name, () => { view = name; render(); });
+      if (name === view) btn.classList.add("active");
+      nav.appendChild(btn);
+    });
+  }
+
+  function render() {
+    if (!state) return;
+    document.getElementById("who").textContent = state.name + " · " + (state.job ? state.job.title : "No job") + " · " + E.locOf(state).name;
+    document.getElementById("when").textContent = "Age " + state.age + " · " + E.MONTHS[state.month - 1] + " " + state.year + " · " + E.season(state.month) + " · " + E.stage(state.age);
+    renderNav();
+    viewEl.innerHTML = "";
+    const draw = views[view] || views.Overview;
+    draw();
+    save();
+  }
+
+  function stat(label, value) {
+    return UI.el("<div class='stat'><span class='muted'>" + label + "</span><b>" + value + "</b></div>");
+  }
+
+  const views = {};
+
+  views.Overview = function () {
+    const stats = UI.el("<div class='stats'></div>");
+    stats.appendChild(stat("Cash", E.money(state.checking)));
+    stats.appendChild(stat("Savings", E.money(state.savings)));
+    stats.appendChild(stat("Debt", E.money(E.debtTotal(state))));
+    stats.appendChild(stat("Net worth", E.money(E.netWorth(state))));
+    stats.appendChild(stat("Income", E.money(state.job ? state.job.salary : 0)));
+    stats.appendChild(stat("Monthly costs", E.money(E.expenseTotal(state))));
+    stats.appendChild(stat("Credit", String(E.creditScore(state))));
+    stats.appendChild(stat("Quality of life", String(E.happiness(state))));
+    viewEl.appendChild(stats);
+    const grid = UI.el("<div class='grid-2'></div>");
+    const left = UI.el("<div class='stack'><h2>Net worth</h2><canvas id='chart-worth'></canvas><h2>Recent</h2></div>");
+    state.recent.forEach((line) => left.appendChild(UI.el("<p class='muted'>" + line + "</p>")));
+    if (!state.recent.length) left.appendChild(UI.el("<p class='muted'>No recent events yet. Advance a month to live the next stretch.</p>"));
+    const right = UI.el("<div class='stack'><h2>This month</h2></div>");
+    const costs = E.livingCosts(state);
+    Object.keys(costs).forEach((key) => right.appendChild(UI.el("<div class='stat'><span>" + key + "</span><b>" + E.money(costs[key]) + "</b></div>")));
+    grid.appendChild(left);
+    grid.appendChild(right);
+    viewEl.appendChild(grid);
+    UI.drawChart(document.getElementById("chart-worth"), state.history.netWorth);
   };
 
-  requestAnimationFrame(tick);
+  views.Career = function () {
+    viewEl.appendChild(UI.el("<h2>Career</h2>"));
+    if (state.job) {
+      viewEl.appendChild(UI.el("<p>" + state.job.title + " at " + state.job.employer + " · " + E.money(state.job.salary) + " a month · " + state.job.hours + " hours. Experience " + state.experience.toFixed(1) + " years.</p>"));
+      viewEl.appendChild(UI.button("Quit this job", () => apply(E.quitJob(state)), true));
+    } else viewEl.appendChild(UI.el("<p class='muted'>No current job. Search the listings and interview.</p>"));
+    if (state.offer) {
+      const listing = C.jobs.find((j) => j.id === state.offer.jobId);
+      viewEl.appendChild(UI.el("<div class='event-card'><strong>Offer from " + listing.employer + "</strong><p>" + E.money(state.offer.salary) + " a month · " + state.offer.vacation + " vacation days</p></div>"));
+      viewEl.appendChild(UI.button("Ask for more salary", () => apply(E.negotiate(state, "salary"))));
+      viewEl.appendChild(UI.button("Ask for more vacation", () => apply(E.negotiate(state, "vacation")), true));
+      viewEl.appendChild(UI.button("Ask for remote work", () => apply(E.negotiate(state, "remote")), true));
+      viewEl.appendChild(UI.button("Accept offer", () => apply(E.acceptOffer(state))));
+      viewEl.appendChild(UI.button("Decline offer", () => { state.offer = null; apply({ ok: true, message: "You declined the offer." }); }, true));
+    }
+    const filtersEl = UI.el("<div class='filters'></div>");
+    const industry = UI.el("<select><option value=''>All industries</option>" + C.INDUSTRIES.map((n) => "<option>" + n + "</option>").join("") + "</select>");
+    const location = UI.el("<select><option value=''>All locations</option>" + C.LOCATIONS.map((l) => "<option value='" + l.id + "'>" + l.name + "</option>").join("") + "</select>");
+    const search = UI.el("<input placeholder='Search title or employer' />");
+    industry.value = filters.industry;
+    location.value = filters.location;
+    search.value = filters.q;
+    industry.onchange = () => { filters.industry = industry.value; render(); };
+    location.onchange = () => { filters.location = location.value; render(); };
+    search.onchange = () => { filters.q = search.value; render(); };
+    filtersEl.appendChild(industry);
+    filtersEl.appendChild(location);
+    filtersEl.appendChild(search);
+    viewEl.appendChild(filtersEl);
+    const jobs = C.jobs.filter((job) => {
+      if (filters.industry && job.industry !== filters.industry) return false;
+      if (filters.location && job.location !== filters.location) return false;
+      const q = filters.q.toLowerCase();
+      if (q && (job.title + job.employer).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    }).sort((a, b) => Number(b.industry === state.careerInterest) - Number(a.industry === state.careerInterest)).slice(0, 24);
+    jobs.forEach((job) => {
+      const q = E.qualified(state, job);
+      const card = UI.listing(job.title + " · " + job.employer, E.money(job.salaryMin) + "–" + E.money(job.salaryMax), [
+        UI.button(q.ok ? "Interview" : "Not qualified", () => apply(E.startInterview(state, job.id)), !q.ok),
+      ]);
+      card.querySelector("p").textContent = job.industry + " · " + job.location + (job.remote ? " · remote" : "") + " · needs " + job.education + " · " + job.experience + " years · " + job.stability + (q.ok ? "" : " · " + q.reason);
+      viewEl.appendChild(card);
+    });
+  };
+
+  views.Education = function () {
+    viewEl.appendChild(UI.el("<h2>Education</h2>"));
+    if (state.education && state.education.enrolled) {
+      viewEl.appendChild(UI.el("<p>Enrolled in " + state.education.name + ". " + state.education.left + " months left. Performance " + Math.round(state.education.performance) + ". Tuition " + E.money(state.education.tuition) + ".</p>"));
+      viewEl.appendChild(UI.button("Study more this month", () => { state.studyHours = 20; apply({ ok: true, message: "Study time increased. Performance depends on time and stress." }); }));
+    }
+    viewEl.appendChild(UI.el("<p class='muted'>Credentials: " + (state.credentials.map((c) => c.name).join(", ") || "none yet") + "</p>"));
+    C.programs.forEach((program) => {
+      const card = UI.listing(program.name, program.kind + " · " + program.months + " months", [
+        UI.button("Enroll", () => apply(E.applyProgram(state, program.id, "cash"))),
+        UI.button("Enroll with loan", () => apply(E.applyProgram(state, program.id, "loan")), true),
+        UI.button("Enroll with grant", () => apply(E.applyProgram(state, program.id, "grant")), true),
+      ]);
+      card.querySelector("p").textContent = "Tuition " + E.money(program.tuition) + " a month" + (program.stipend ? " · stipend " + E.money(program.stipend) : "") + (program.admitGpa ? " · admission asks for a stronger record" : "");
+      viewEl.appendChild(card);
+    });
+  };
+
+  views.Housing = function () {
+    viewEl.appendChild(UI.el("<h2>Housing</h2>"));
+    if (state.housing) viewEl.appendChild(UI.el("<p>Living in " + state.housing.neighborhood + " · " + (state.housing.rent ? "rent " + E.money(state.housing.rent) : "owned, mortgage " + E.money(state.housing.mortgage || 0)) + "</p>"));
+    if (state.ownedHome) {
+      viewEl.appendChild(UI.button("Pay $500 extra principal", () => apply(E.extraMortgage(state, 500))));
+      viewEl.appendChild(UI.button("Sell home", () => apply(E.sellHome(state)), true));
+    }
+    C.housing.filter((h) => h.location === state.location || !filters.location).slice(0, 20).forEach((home) => {
+      const actions = [];
+      if (home.rent) actions.push(UI.button("Apply to rent", () => apply(E.rentHome(state, home.id))));
+      if (home.price) actions.push(UI.button("Buy", () => apply(E.buyHome(state, home.id)), true));
+      const card = UI.listing(home.kind + " in " + home.neighborhood, home.rent ? "Rent " + E.money(home.rent) : "Price " + E.money(Math.round(home.price * state.economy.housing)), actions);
+      card.querySelector("p").textContent = home.beds + " bed · " + home.baths + " bath · " + home.sqft + " sq ft · commute " + home.commute + " min · utilities " + E.money(home.utilities);
+      viewEl.appendChild(card);
+    });
+  };
+
+  views.Vehicles = function () {
+    viewEl.appendChild(UI.el("<h2>Vehicles</h2>"));
+    state.vehicles.forEach((car) => {
+      const card = UI.listing(car.name, "Value " + E.money(car.value), [UI.button("Sell", () => apply(E.sellVehicle(state, car.id)))]);
+      card.querySelector("p").textContent = "Condition " + Math.round(car.condition) + " · " + car.mileage + " miles · insurance " + E.money(car.insurance);
+      viewEl.appendChild(card);
+    });
+    C.vehicles.slice(0, 18).forEach((car) => {
+      const card = UI.listing(car.year + " " + car.make + " " + car.model, E.money(car.price), [
+        UI.button("Cash", () => apply(E.buyVehicle(state, car.id, "cash"))),
+        UI.button("Finance", () => apply(E.buyVehicle(state, car.id, "finance")), true),
+        UI.button("Lease", () => apply(E.buyVehicle(state, car.id, "lease")), true),
+      ]);
+      card.querySelector("p").textContent = car.category + " · " + car.mileage + " miles · condition " + car.condition + " · " + car.history + " · " + car.mpg + (car.powertrain === "electric" ? " mpge" : " mpg");
+      viewEl.appendChild(card);
+    });
+  };
+
+  views.Finances = function () {
+    viewEl.appendChild(UI.el("<h2>Finances</h2>"));
+    viewEl.appendChild(UI.el("<p>" + E.locOf(state).taxNote + " Federal income tax uses a simplified bracket model with a standard deduction. Payroll tax is modeled at 7.65%. This is not tax advice.</p>"));
+    const sample = E.takeHome(state, state.job ? state.job.salary : 3000);
+    viewEl.appendChild(UI.el("<p>On " + E.money(sample.gross) + " gross, estimated tax is " + E.money(sample.tax) + " and take-home is " + E.money(sample.net) + ".</p>"));
+    viewEl.appendChild(UI.el("<p>Checking " + E.money(state.checking) + " · Savings " + E.money(state.savings) + " · Emergency " + E.money(state.emergency) + " · Credit score " + E.creditScore(state) + "</p>"));
+    viewEl.appendChild(UI.button("Move $200 to savings", () => apply(E.transfer(state, "checking", "savings", 200))));
+    viewEl.appendChild(UI.button("Move $200 to emergency fund", () => apply(E.transfer(state, "checking", "emergency", 200)), true));
+    state.debts.forEach((debt) => viewEl.appendChild(UI.el("<p>" + debt.name + ": " + E.money(debt.balance) + " at " + Math.round(debt.rate * 1000) / 10 + "% · payment " + E.money(debt.payment) + "</p>")));
+    if (state.card) viewEl.appendChild(UI.el("<p>Card balance " + E.money(state.card.balance) + " of " + E.money(state.card.limit) + "</p>"));
+    const canvas = UI.el("<canvas id='chart-cash'></canvas>");
+    viewEl.appendChild(UI.el("<h3>Income and expenses</h3>"));
+    viewEl.appendChild(canvas);
+    UI.drawChart(canvas, state.history.expenses, "#b85c38");
+  };
+
+  views.Investments = function () {
+    viewEl.appendChild(UI.el("<h2>Investments</h2>"));
+    viewEl.appendChild(UI.el("<p>Prices are Simulated from the in-game market. They are not Live or Delayed quotes, and no outside price is invented as a real quote.</p>"));
+    viewEl.appendChild(UI.el("<p>Index " + state.market.index + " · Bonds " + state.market.bond + " · Retirement " + E.money(state.retirement) + "</p>"));
+    viewEl.appendChild(UI.button("Buy $500 index fund", () => apply(E.invest(state, "index", 500))));
+    viewEl.appendChild(UI.button("Buy $500 bonds", () => apply(E.invest(state, "bond", 500)), true));
+    viewEl.appendChild(UI.button("Buy $500 stock basket", () => apply(E.invest(state, "stock", 500)), true));
+    viewEl.appendChild(UI.button("Contribute $200 to retirement", () => apply(E.contributeRetirement(state, 200))));
+    state.investments.forEach((h) => {
+      viewEl.appendChild(UI.listing(h.kind, E.money(h.value), [UI.button("Sell", () => apply(E.sellInvest(state, h.kind)))]));
+    });
+    const canvas = UI.el("<canvas></canvas>");
+    viewEl.appendChild(canvas);
+    UI.drawChart(canvas, state.market.history);
+    const yearly = (state.retirement || 0) * 0.04;
+    viewEl.appendChild(UI.el("<p class='muted'>A rough retirement check: 4% of current retirement savings is about " + E.money(yearly) + " a year. This is an estimate, not a guarantee.</p>"));
+  };
+
+  views.Business = function () {
+    viewEl.appendChild(UI.el("<h2>Business</h2>"));
+    if (!state.business) {
+      viewEl.appendChild(UI.el("<p>Startup costs are $3,500, covering registration, basic equipment, and opening cash.</p>"));
+      ["consulting", "retail", "construction", "technology", "hospitality"].forEach((cat) => {
+        viewEl.appendChild(UI.button("Start " + cat, () => apply(E.startBusiness(state, cat))));
+      });
+    } else {
+      viewEl.appendChild(UI.el("<p>" + state.business.category + " · cash " + E.money(state.business.cash) + " · employees " + state.business.employees + " · last profit " + E.money(state.business.profit) + "</p>"));
+      viewEl.appendChild(UI.button("Hire", () => apply(E.businessAction(state, "hire"))));
+      viewEl.appendChild(UI.button("Market", () => apply(E.businessAction(state, "market")), true));
+      viewEl.appendChild(UI.button("Close business", () => apply(E.businessAction(state, "close")), true));
+    }
+  };
+
+  views.Relationships = function () {
+    viewEl.appendChild(UI.el("<h2>Relationships</h2>"));
+    viewEl.appendChild(UI.el("<p>Family " + Math.round(state.relationships.family) + " · Friends " + Math.round(state.relationships.friends) + " · Partner " + Math.round(state.relationships.partner) + (state.relationships.married ? " · married" : "") + " · Children " + state.children + "</p>"));
+    viewEl.appendChild(UI.el("<p class='muted'>Health " + Math.round(state.health) + " · Stress " + Math.round(state.stress) + " · Free time " + Math.round(state.freeTime) + "</p>"));
+  };
+
+  views.Activities = function () {
+    viewEl.appendChild(UI.el("<h2>Activities</h2>"));
+    [["family", "Spend time with family"], ["friends", "See friends"], ["date", "Spend time with a partner"], ["hobby", "Hobby"], ["marry", "Marry"], ["child", "Have a child"]].forEach((row) => {
+      viewEl.appendChild(UI.button(row[1], () => apply(E.relationshipAction(state, row[0]))));
+    });
+  };
+
+  views.Events = function () {
+    viewEl.appendChild(UI.el("<h2>Events</h2>"));
+    if (state.pending) viewEl.appendChild(UI.button("Open the waiting decision", showEvent));
+    else viewEl.appendChild(UI.el("<p class='muted'>No decision is waiting. Advancing time can pause for one.</p>"));
+    state.timeline.filter((row) => row.text.indexOf(":") > 0).slice(0, 12).forEach((row) => viewEl.appendChild(UI.el("<p>" + row.text + "</p>")));
+  };
+
+  views.Timeline = function () {
+    viewEl.appendChild(UI.el("<h2>Timeline</h2>"));
+    state.timeline.forEach((row) => viewEl.appendChild(UI.el("<p><span class='muted'>Age " + row.age + " · " + E.MONTHS[row.month - 1] + " " + row.year + "</span><br>" + row.text + "</p>")));
+  };
+
+  views.Goals = function () {
+    viewEl.appendChild(UI.el("<h2>Goals</h2>"));
+    C.goals.forEach((goal) => {
+      const done = state.achievements.includes(goal.id);
+      viewEl.appendChild(UI.el("<p>" + (done ? "Reached · " : "") + goal.title + " · " + goal.horizon + "</p>"));
+    });
+    viewEl.appendChild(UI.el("<h3>Notes you have unlocked</h3>"));
+    C.explanations.filter((item) => state.explanations.includes(item.id)).forEach((item) => {
+      viewEl.appendChild(UI.el("<p><strong>" + item.title + ".</strong> " + item.text + "</p>"));
+    });
+  };
+
+  views.Settings = function () {
+    viewEl.appendChild(UI.el("<h2>Settings</h2>"));
+    [1, 2, 3].forEach((n) => viewEl.appendChild(UI.button("Save to slot " + n, () => { state.slot = n; save(n); apply({ ok: true, message: "Saved to slot " + n + "." }); })));
+    viewEl.appendChild(UI.button("Return to title", showTitle, true));
+    if (!state.ended) viewEl.appendChild(UI.button("End this life and read the report", () => { apply(E.finishLife(state)); }, true));
+  };
+
+  function apply(result) {
+    if (!result) return;
+    if (result.message) state.recent.unshift(result.message);
+    render();
+    if (state.interview) showInterview();
+    if (state.pending) showEvent();
+    if (state.ended) showReport();
+  }
+
+  function showInterview() {
+    const interview = state.interview;
+    if (!interview) return;
+    const question = interview.questions[interview.step];
+    modal.hidden = false;
+    document.getElementById("modal-title").textContent = "Interview";
+    const body = document.getElementById("modal-body");
+    body.innerHTML = "<p>" + question.q + "</p>";
+    question.options.forEach((option) => {
+      body.appendChild(UI.button(option.text, () => {
+        modal.hidden = true;
+        apply(E.answerInterview(state, option.id));
+      }));
+    });
+  }
+
+  function showEvent() {
+    const event = state.pending;
+    if (!event) return;
+    modal.hidden = false;
+    document.getElementById("modal-title").textContent = event.title;
+    const body = document.getElementById("modal-body");
+    body.innerHTML = "<p>" + event.description + "</p>";
+    event.choices.forEach((choice, index) => {
+      body.appendChild(UI.button(choice, () => {
+        modal.hidden = true;
+        apply(E.resolveEvent(state, index));
+      }));
+    });
+  }
+
+  function showReport() {
+    const report = state.report;
+    if (!report) return;
+    modal.hidden = false;
+    document.getElementById("modal-title").textContent = "Lifetime report";
+    const body = document.getElementById("modal-body");
+    body.innerHTML = "<p>" + report.name + " lived to " + report.age + ". Earnings " + E.money(report.earnings) + ", taxes " + E.money(report.taxes) + ", ending net worth " + E.money(report.netWorth) + ".</p>"
+      + "<p>Homes owned at the end: " + report.homes + ". Vehicles: " + report.vehicles + ". Children: " + report.children + ". Retirement savings " + E.money(report.retirement) + ".</p>"
+      + "<p>Education: " + (report.credentials.join(", ") || "none recorded") + ".</p>";
+    report.timeline.slice(0, 8).forEach((row) => body.appendChild(UI.el("<p class='muted'>" + row.text + "</p>")));
+    body.appendChild(UI.button("Close", () => { modal.hidden = true; }));
+  }
+
+  function advance(months) {
+    if (months > 1 && !window.confirm("Advance " + months + " months? Time stops if a decision or emergency appears.")) return;
+    const result = E.advance(state, months);
+    apply(result);
+  }
+
+  document.getElementById("btn-new").addEventListener("click", showCreate);
+  document.getElementById("btn-back").addEventListener("click", showTitle);
+  document.getElementById("create-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const interests = Array.from(document.querySelectorAll("#interest-list input:checked")).map((input) => input.value);
+    const created = E.createLife({
+      name: document.getElementById("create-name").value,
+      location: document.getElementById("create-location").value,
+      careerInterest: document.getElementById("create-career").value,
+      scenario: document.getElementById("scenario-list").dataset.scenario || "independent",
+      interests,
+      age: 18,
+    });
+    created.slot = 1;
+    start(created);
+  });
+  document.querySelectorAll("[data-advance]").forEach((btn) => {
+    btn.addEventListener("click", () => advance(Number(btn.getAttribute("data-advance"))));
+  });
+
+  showTitle();
 })();

@@ -3,15 +3,16 @@ const path = require("path");
 const vm = require("vm");
 
 const root = path.join(__dirname, "..");
-const ctx = { console, globalThis: {} };
+const ctx = { console, window: {}, globalThis: {} };
 ctx.globalThis = ctx;
+ctx.window = ctx;
 vm.createContext(ctx);
-for (const file of ["js/data.js", "js/quotes.js", "js/sim.js"]) {
+for (const file of ["js/content.js", "js/engine.js"]) {
   vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), ctx);
 }
 
-const Sim = ctx.SeattleSim;
-const Quotes = ctx.SeattleQuotes;
+const E = ctx.LifeEngine;
+const C = ctx.LifeContent;
 let failed = 0;
 function assert(cond, message) {
   if (!cond) {
@@ -20,81 +21,94 @@ function assert(cond, message) {
   } else console.log("ok:", message);
 }
 
-const state = Sim.createGame("easy");
-assert(state.age === 10 && state.stage === "child", "starts as a child");
-assert(state.foodDays === 0 && state.hungry, "fresh start has no food at home");
-assert(Sim.currentTalk(state).speaker === "Parents", "starts by talking with parents");
-assert(Sim.answerTalk(state, "parents-ok").ok && Sim.currentTalk(state).speaker === "Instructor", "parents send the kid to the instructor");
-assert(!Sim.takeJob(state, "cafe").ok, "child cannot take a teen job");
-assert(!state.hasComputer, "fresh start has no computer");
-assert(!Sim.tradeStock(state, "SBUX", 10, "buy", { ok: true, price: 100, timing: "Live" }).ok, "child cannot buy stock before a computer");
-assert(!Sim.buyCar(state, "hatch", "cash").ok, "child cannot buy a car");
-assert(!Sim.chooseHousing(state, "studio").ok, "child cannot rent a home");
-assert(!Sim.choosePath(state, "uw").ok, "child cannot choose college");
-assert(!Sim.growUp(state).ok, "cannot grow up before kid talks and a purchase");
+assert(C.INDUSTRIES.length >= 15, "at least 15 industries");
+assert(C.OCCUPATIONS.length >= 50, "at least 50 occupations");
+assert(C.jobs.length >= 100, "at least 100 job listings");
+assert(C.programs.length >= 40, "at least 40 education programs");
+assert(C.vehicles.length >= 60, "at least 60 vehicles");
+assert(C.housing.length >= 50, "at least 50 housing listings");
+assert(C.events.length >= 100, "at least 100 life events");
+assert(C.explanations.length >= 30, "at least 30 explanations");
+assert(C.goals.length >= 25, "at least 25 goals");
+assert(C.economicEvents.length >= 20, "at least 20 economic events");
+assert(C.SCENARIOS.length >= 8, "eight starting scenarios");
 
-assert(Sim.answerTalk(state, "start").ok && state.talkStep === "food", "instructor starts with food");
-assert(Sim.answerTalk(state, "food-home").ok && state.choices.food === "home", "kid can choose food in conversation");
-assert(Sim.answerTalk(state, "buy-food-now").ok && state.foodDays === 7 && !state.hungry, "kid purchase of groceries feeds the child");
-assert(Sim.answerTalk(state, "buy-notebook").ok && state.kidPurchase === "notebook", "kid can buy a notebook");
-assert(Sim.answerTalk(state, "school-public").ok && state.choices.school === "public", "kid can choose school");
-assert(Sim.answerTalk(state, "do-chores").ok && state.choreDays === 1, "child can do chores");
-assert(Sim.answerTalk(state, "save-5").ok && state.savings >= 13, "child can save");
-assert(Sim.kidLessonsReady(state), "kid lessons are complete after the instructor talks");
-assert(Sim.attendSchool(state).ok, "fed child can attend school");
+const pay = E.mortgagePayment(200000, 0.06, 30);
+assert(pay > 1190 && pay < 1210, "mortgage payment matches amortization");
 
-assert(Sim.answerTalk(state, "grow-16").ok && state.age === 16 && state.stage === "teen", "grows from child to teen after kid talks");
-assert(!Sim.tradeStock(state, "SBUX", 10, "buy", { ok: true, price: 100, timing: "Live" }).ok, "teen still cannot buy stock");
-assert(!Sim.buyCar(state, "hatch", "finance").ok, "teen cannot buy a car");
-assert(!Sim.chooseHousing(state, "studio").ok, "teen cannot rent yet");
-assert(!Sim.choosePath(state, "uw").ok, "teen cannot choose college yet");
+const life = E.createLife({ name: "Sam", scenario: "career", location: "seattle", age: 18 });
+assert(life.age === 18 && life.job, "early career starts at 18 with a job");
+const before = life.checking;
+const month = E.advanceMonth(life);
+assert(month.ok, "a month can advance");
+assert(life.checking !== before, "monthly income and expenses change cash");
+assert(life.lifetime.earnings > 0 && life.lifetime.taxes > 0, "wages and taxes are recorded");
+assert(life.checking >= 0 && life.savings >= 0, "cash accounts do not go negative");
 
-const quote = Quotes.normalizeQuote({ symbol: "SBUX", name: "Starbucks Corporation", last: "106.66", realTime: true, last_time: "2026-12-24" });
-assert(quote.ok && quote.price === 106.66 && quote.timing === "Live", "quote parser keeps a real price and live flag");
-const delayed = Quotes.normalizeQuote({ symbol: "MSFT", name: "Microsoft Corporation", last: "466.63", realTime: "false" });
-assert(delayed.ok && delayed.timing === "Delayed", "delayed flag is labeled Delayed");
-assert(!Quotes.normalizeQuote({ symbol: "AMZN", last: "--", realTime: false }).ok, "missing price is not turned into a fake quote");
+const hardship = E.createLife({ name: "Rio", scenario: "hardship", location: "tacoma" });
+const loan = hardship.debts.find((d) => d.kind === "personal");
+const balance = loan.balance;
+hardship.pending = null;
+E.advanceMonth(hardship);
+const after = hardship.debts.find((d) => d.kind === "personal");
+assert(!after || after.balance !== balance, "loan balance changes after interest and payment");
 
-assert(Sim.takeJob(state, "cafe").ok, "teen can take cafe job");
-state.foodDays = 3;
-state.hungry = false;
-assert(Sim.workShift(state).ok, "teen can work a shift");
+const student = E.createLife({ name: "Lee", scenario: "independent", location: "seattle" });
+const senior = C.jobs.find((j) => j.education === "degree" && j.experience >= 3);
+assert(!E.qualified(student, senior).ok, "a degree job rejects an unqualified applicant");
+const entry = C.jobs.find((j) => j.education === "none" && j.experience === 0);
+assert(E.qualified(student, entry).ok, "an entry job accepts a new adult");
 
-assert(Sim.answerTalk(state, "teen-next").ok, "teen instructor talk continues");
-assert(Sim.answerTalk(state, "grow-18").ok && state.age === 18 && state.stage === "adult", "grows from teen to college age");
-assert(Sim.answerTalk(state, "to-path").ok && state.talkStep === "path", "college-age talk asks for a path");
-assert(Sim.answerTalk(state, "path-uw").ok && state.pathId === "uw", "can choose University of Washington");
-assert(Sim.monthlyCosts(state).lines.some((line) => line.label.indexOf("UW") === 0), "UW tuition appears in monthly costs");
-assert(Sim.answerTalk(state, "car-yes").ok, "college age can consider a car");
-assert(Sim.answerTalk(state, "car-hatch").ok && state.choices.car === "hatch", "can choose a car");
-state.cash = Math.max(state.cash, 80);
-assert(Sim.answerTalk(state, "finance-car").ok && state.carId === "hatch", "college age can buy the chosen car");
-assert(Sim.canDrive(state), "car owner at college age can drive");
-assert(Sim.answerTalk(state, "home-family").ok && state.housingId === "family", "can choose how to live");
-assert(!state.hasComputer && state.talkStep === "computer", "computer comes after housing talk");
-assert(!Sim.tradeStock(state, "SBUX", 10, "buy", quote).ok, "stocks stay closed before the computer");
-assert(Sim.answerTalk(state, "get-computer").ok && state.hasComputer, "parents give a computer at college age");
-assert(!state.investingIntroduced, "investing is still closed before that talk");
-assert(Sim.answerTalk(state, "invest-open").ok && state.investingIntroduced, "instructor introduces investing later");
-state.cash = Math.max(state.cash, 40);
-const beforeBuy = state.cash;
-assert(Sim.tradeStock(state, "SBUX", 10, "buy", quote).ok && state.cash === beforeBuy - 10, "stock buy spends cash after the computer");
-assert(Math.abs(state.holdings.SBUX - 10 / 106.66) < 1e-9, "shares follow the quoted price");
-assert(!Sim.tradeStock(state, "AMZN", 10, "buy", { ok: false }).ok, "trade without a real quote is refused");
+const school = E.createLife({ name: "Ash", scenario: "college", location: "seattle" });
+assert(school.education && school.education.enrolled, "college scenario starts enrolled");
+const locked = E.applyProgram(school, C.programs[1].id, "cash");
+assert(!locked.ok, "cannot enroll in two programs at once");
 
-assert(Sim.chooseHousing(state, "studio").ok && state.housingId === "studio", "college age can rent");
-const costs = Sim.monthlyCosts(state);
-assert(costs.lines.some((line) => line.label === "Rent"), "rent appears in monthly costs");
-assert(costs.lines.some((line) => line.label === "Gas"), "car gas appears in monthly costs");
-assert(Sim.openCredit(state).ok && state.creditOpen, "college age can open credit");
-assert(Sim.welcomeChild(state).ok && state.hasChild, "having a child is optional and recorded");
+const home = E.createLife({ name: "Mo", scenario: "career", location: "seattle" });
+home.checking = 20000;
+home.savings = 20000;
+const rental = C.housing.find((h) => h.rent && h.location === "seattle");
+const rent = E.rentHome(home, rental.id);
+assert(rent.ok && home.housing.id === rental.id, "a qualified renter can move");
+assert(home.checking + home.savings < 40000, "moving costs cash");
 
-const other = Sim.createGame("easy");
-Sim.answerTalk(other, "parents-ok");
-Sim.answerTalk(other, "start");
-Sim.answerTalk(other, "food-snack");
-Sim.answerTalk(other, "food-later");
-assert(Sim.buyKidItem(other, "comic").ok && other.kidPurchase === "comic", "shop purchase counts as a kid buy");
+const carOwner = E.createLife({ name: "Kit", scenario: "career", location: "seattle" });
+carOwner.checking = 30000;
+const car = C.vehicles.find((v) => v.price > 4000 && v.price < 12000);
+assert(E.buyVehicle(carOwner, car.id, "cash").ok, "a vehicle can be bought with cash");
+const value = carOwner.vehicles[0].value;
+carOwner.pending = null;
+E.advanceMonth(carOwner);
+assert(carOwner.vehicles[0] && carOwner.vehicles[0].value < value, "vehicle value depreciates");
+
+const social = E.createLife({ name: "Nia", scenario: "family", location: "spokane" });
+const family = social.relationships.family;
+E.relationshipAction(social, "family");
+assert(social.relationships.family > family, "time with family changes the relationship");
+
+const timed = E.createLife({ name: "Bo", scenario: "independent", location: "seattle" });
+timed.rng = 1;
+let guard = 0;
+let paused = false;
+while (guard < 24 && !paused) {
+  const result = E.advance(timed, 3);
+  if (result.paused) paused = true;
+  guard += 1;
+}
+assert(paused || timed.monthsLived >= 3, "multi-month advance runs");
+if (timed.pending) {
+  const lived = timed.monthsLived;
+  const blocked = E.advance(timed, 6);
+  assert(blocked.paused && timed.monthsLived === lived, "time advance does not skip a waiting event");
+  E.resolveEvent(timed, 0);
+  assert(!timed.pending, "an event can be resolved");
+}
+
+const saved = JSON.parse(JSON.stringify(life));
+assert(saved.name === "Sam" && saved.version === 1, "save state is plain data");
+
+const tax = E.takeHome(life, 4000);
+assert(tax.net < tax.gross && tax.tax > 0, "take-home pay is below gross pay");
 
 if (failed) {
   console.error(failed + " checks failed");

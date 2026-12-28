@@ -1,35 +1,20 @@
-# Seattle Life
+# Life Simulator
 
-A browser life sim about growing up and money on a simple 2D Seattle map. You start as a kid living with your parents on Capitol Hill. An instructor talks you through choices as you age. Kid choices come first. College, a car, living more on your own, and a computer for stock trading wait until later.
+A browser life simulation. Start at 18, choose one of eight beginnings, and live month by month through education, work, housing, vehicles, money, relationships, business, and later life.
 
-The map covers Capitol Hill, Pike Place, downtown, the University District, Ballard, the waterfront, and a south car dealer. You can walk, or ride after you have a car.
+The interface is 2D. The economy and investment prices are simulated and work without an internet connection. Simulated prices are labeled Simulated. They are not Live or Delayed market quotes.
+
+Washington starts use no state income tax. Federal tax, payroll tax, and sales tax are simplified models for play. This is not tax advice.
 
 ## Play
-
-Open `index.html`, or serve the folder:
 
 ```bash
 python3 -m http.server 8000
 ```
 
-- Walk with WASD or arrow keys.
-- Press E, or Go in, at a gold marker.
-- T talks with your parents or the instructor. M opens money. F drives after you own a car at college age.
+Open the page, start a new life, and advance time. A waiting decision pauses the calendar.
 
-As a kid the instructor helps you decide food, a small purchase, school, chores or allowance, and saving. At college age the instructor asks which path to take: University of Washington, Seattle Central College, or going to work. Then you decide whether and which car to get, and how to live more on your own. Your parents give you a computer after that. Stock trading opens on the computer. Prices stay Live or Delayed, and no price is invented.
-
-Places on the map:
-
-- Capitol Hill: parents, instructor, family house, Broadway Corner shop, elementary school, Garfield High, Seattle Central College, studio rental
-- Downtown: bank, jobs desk, housing office, Belltown condo
-- Pike Place Market: food and teen jobs
-- University District: University of Washington
-- Waterfront: Elliott Bay
-- Stewart Street Motors: cars, far enough that walking takes time
-
-Stock prices come from the CNBC public quote feed. Each quote is labeled Live or Delayed. If a quote cannot be fetched, the game says so and does not invent a price.
-
-**Kid Budget** uses smaller prices. **Real Seattle Bills** uses tighter allowance, taxes, and higher housing costs.
+Saves use three local slots.
 
 ## Check the rules
 

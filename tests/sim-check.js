@@ -163,7 +163,8 @@ assert(E.businessAction(shop, "loan").ok && shop.business.loan > 0, "a business 
 const longLife = E.createLife({ name: "Pat", scenario: "career", location: "spokane" });
 let guardLife = 0;
 while (!longLife.ended && longLife.age < 70 && guardLife < 800) {
-  if (longLife.pending) E.resolveEvent(longLife, 0);
+  if (longLife.pendingScenario) E.resolveScenario(longLife);
+  else if (longLife.pending) E.resolveEvent(longLife, 0);
   else E.advanceMonth(longLife);
   guardLife += 1;
 }
@@ -172,6 +173,44 @@ if (!longLife.flags.retired) E.retire(longLife);
 assert(longLife.flags.retired, "retirement can be chosen");
 E.finishLife(longLife);
 assert(longLife.report && longLife.report.earnings > 0, "the lifetime report records earnings");
+
+function preparedLife(name, housing, job, emergency) {
+  const life = E.createLife({ name, scenario: "independent", location: "seattle" });
+  life.job = job;
+  life.housing = housing;
+  life.emergency = emergency;
+  life.monthsLived = 1;
+  life.skills = 1;
+  life.pending = null;
+  return life;
+}
+
+const steadyJob = { title: "Office assistant", employer: "City", industry: "government", salary: 3200, hours: 32, stability: "steady", location: "seattle" };
+const marketJob = { title: "Line cook", employer: "Kitchen", industry: "hospitality", salary: 3200, hours: 40, stability: "market", location: "seattle" };
+const cheaperHome = { neighborhood: "Ballard", rent: 968, utilities: 115, insurance: 64, commute: 18 };
+const costlyHome = { neighborhood: "Capitol Hill", rent: 1501, utilities: 115, insurance: 52, commute: 12 };
+const savedPath = preparedLife("Saved", cheaperHome, steadyJob, 900);
+const spentPath = preparedLife("Spent", costlyHome, marketJob, 0);
+savedPath.checking = 800;
+spentPath.checking = 400;
+const savedStart = E.advanceMonth(savedPath);
+assert(savedStart.paused && savedPath.pendingScenario && savedPath.pendingScenario.id === "repair", "a later repair scenario waits after the first choices");
+const savedMonth = savedPath.month;
+assert(!E.advanceMonth(savedPath).ok && savedPath.month === savedMonth && savedPath.pendingScenario.id === "repair", "a waiting scenario keeps the calendar paused");
+const spentStart = E.advanceMonth(spentPath);
+assert(spentStart.paused && spentPath.pendingScenario.id === "repair", "the same repair scenario waits on the other path");
+const savedRepair = E.resolveScenario(savedPath);
+const spentRepair = E.resolveScenario(spentPath);
+assert(savedRepair.result.paidFrom.indexOf("emergency") === 0 && savedRepair.result.paidFrom.indexOf("checking") < 0, "emergency savings pay the repair on the saved path");
+assert(spentRepair.result.paidFrom.indexOf("emergency") < 0, "the path without emergency savings pays the repair another way");
+assert(savedRepair.result.stressChange !== spentRepair.result.stressChange || savedRepair.result.cashChange !== spentRepair.result.cashChange, "the same repair changes cash or stress differently");
+assert(savedRepair.result.because.join(" ").indexOf("Emergency savings") >= 0, "the repair result names the emergency savings choice");
+assert(spentRepair.result.because.join(" ").indexOf("housing") >= 0, "the repair result names the housing choice");
+const savedChance = E.resolveScenario(savedPath);
+const spentChance = E.resolveScenario(spentPath);
+assert(savedChance.result.cashChange !== spentChance.result.cashChange, "the same opportunity pays differently after different job and housing choices");
+assert(savedPath.timeline.some((row) => row.text.indexOf("Repair bill") >= 0) && spentPath.timeline.some((row) => row.text.indexOf("Raise and side income") >= 0), "the timeline records both later scenarios");
+assert(savedPath.timeline[0].text !== spentPath.timeline[0].text, "the two paths record different scenario results");
 
 if (failed) {
   console.error(failed + " checks failed");

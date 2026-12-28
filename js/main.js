@@ -141,6 +141,10 @@
       showEvent();
       return;
     }
+    if (step.action === "scenario") {
+      showScenario();
+      return;
+    }
     if (step.action === "interview") {
       showInterview();
       return;
@@ -266,7 +270,7 @@
   views.Housing = function () {
     viewEl.appendChild(UI.el("<h2>Housing</h2>"));
     viewEl.appendChild(UI.el("<p class='muted'>Renting keeps cash free and does not build ownership. Buying uses a down payment and adds a mortgage, taxes, and maintenance. Either can be the better fit.</p>"));
-    if (state.housing) viewEl.appendChild(UI.el("<p>Living in " + state.housing.neighborhood + " · " + (state.housing.rent ? "rent " + E.money(state.housing.rent) : "owned, mortgage " + E.money(state.housing.mortgage || 0)) + "</p>"));
+    if (state.housing) viewEl.appendChild(UI.el("<p>Living in " + state.housing.neighborhood + " · " + (state.housing.rent ? "rent " + E.money(state.housing.rent) : "owned, mortgage " + E.money(state.housing.mortgage || 0)) + " · commute " + (state.housing.commute || 0) + " min · insurance " + E.money(state.housing.insurance || 0) + "</p>"));
     if (state.ownedHome) {
       viewEl.appendChild(UI.button("Pay $500 extra principal", () => apply(E.extraMortgage(state, 500))));
       viewEl.appendChild(UI.button("Refinance", () => decide(E.lesson("refinance"), () => E.refinanceMortgage(state)), true));
@@ -277,7 +281,7 @@
       if (home.rent) actions.push(UI.button("Apply to rent", () => decide(E.lesson("rent"), () => E.rentHome(state, home.id))));
       if (home.price) actions.push(UI.button("Buy", () => decide(E.lesson("buy"), () => E.buyHome(state, home.id)), true));
       const card = UI.listing(home.kind + " in " + home.neighborhood, home.rent ? "Rent " + E.money(home.rent) : "Price " + E.money(Math.round(home.price * state.economy.housing)), actions);
-      card.querySelector("p").textContent = home.beds + " bed · " + home.baths + " bath · " + home.sqft + " sq ft · commute " + home.commute + " min · utilities " + E.money(home.utilities);
+      card.querySelector("p").textContent = home.beds + " bed · " + home.baths + " bath · " + home.sqft + " sq ft · commute " + home.commute + " min · utilities " + E.money(home.utilities) + " · insurance " + E.money(home.insurance);
       viewEl.appendChild(card);
     });
   };
@@ -416,8 +420,37 @@
     render();
     if (state.interview) showInterview();
     else if (state.lesson && state.lesson.after) showLesson(state.lesson, true);
+    else if (state.pendingScenario) showScenario();
     else if (state.pending) showEvent();
     else if (state.ended) showReport();
+  }
+
+  function showScenario() {
+    const scenario = state.pendingScenario;
+    if (!scenario) return;
+    modal.hidden = false;
+    document.getElementById("modal-title").textContent = scenario.title;
+    const body = document.getElementById("modal-body");
+    body.innerHTML = "<p>" + scenario.description + "</p><p class='muted'>The result uses the housing, job, savings, debt, and commute already chosen.</p>";
+    body.appendChild(UI.button("See what changed", () => {
+      modal.hidden = true;
+      const result = E.resolveScenario(state);
+      apply(result);
+      if (result && result.result) showScenarioResult(result.result);
+    }));
+  }
+
+  function showScenarioResult(result) {
+    modal.hidden = false;
+    document.getElementById("modal-title").textContent = result.title;
+    const body = document.getElementById("modal-body");
+    body.innerHTML = "<p>Cash changed by " + E.money(result.cashChange) + ". Stress changed by " + result.stressChange + ".</p>";
+    result.because.forEach((line) => body.appendChild(UI.el("<p>" + line + "</p>")));
+    body.appendChild(UI.button("Continue", () => {
+      modal.hidden = true;
+      render();
+      if (state.pendingScenario) showScenario();
+    }));
   }
 
   function showLesson(lesson, after) {
@@ -435,7 +468,8 @@
       body.appendChild(UI.button("Continue", () => {
         modal.hidden = true;
         render();
-        if (state.pending) showEvent();
+        if (state.pendingScenario) showScenario();
+        else if (state.pending) showEvent();
         else if (state.ended) showReport();
       }));
     }
@@ -509,7 +543,8 @@
     body.innerHTML = "<p>" + report.name + " lived to " + report.age + ". Earnings " + E.money(report.earnings) + ", taxes " + E.money(report.taxes) + ", ending net worth " + E.money(report.netWorth) + ".</p>"
       + "<p>Homes owned at the end: " + report.homes + ". Vehicles: " + report.vehicles + ". Children: " + report.children + ". Retirement savings " + E.money(report.retirement) + ".</p>"
       + "<p>Education: " + (report.credentials.join(", ") || "none recorded") + ".</p>";
-    report.timeline.slice(0, 8).forEach((row) => body.appendChild(UI.el("<p class='muted'>" + row.text + "</p>")));
+    (report.scenarios || []).forEach((line) => body.appendChild(UI.el("<p>" + line + "</p>")));
+    report.timeline.filter((row) => (report.scenarios || []).indexOf(row.text) < 0).slice(0, 8).forEach((row) => body.appendChild(UI.el("<p class='muted'>" + row.text + "</p>")));
     body.appendChild(UI.button("Close", () => { modal.hidden = true; }));
   }
 

@@ -155,6 +155,8 @@
       household: 1,
       economy: { inflation: 0.025, rates: 0.055, unemployment: 0.045, growth: 0.02, fuel: 1, housing: 1, priceLevel: 1 },
       pending: null,
+      pendingScenario: null,
+      scenarioResults: [],
       recent: [],
       timeline: [],
       history: { netWorth: [], income: [], expenses: [] },
@@ -183,7 +185,7 @@
       return { id: "family-home", kind: "family", rent: state.scenario === "military" ? 0 : 200, utilities: 40, insurance: 0, maintenance: 0, tax: 0, neighborhood: "Family home", location: state.location };
     }
     const rent = Math.round(980 * locOf(state).col);
-    return { id: "starter-rent", kind: "apartment", rent, utilities: 110, insurance: 12, maintenance: 0, tax: 0, neighborhood: "Starter apartment", location: state.location };
+    return { id: "starter-rent", kind: "apartment", rent, utilities: 110, insurance: 12, maintenance: 0, tax: 0, commute: 28, neighborhood: "Starter apartment", location: state.location };
   }
 
   function applyScenario(state, scenario) {
@@ -292,6 +294,7 @@
       retirementMatch: listing.retirementMatch,
       location: listing.location,
       level: listing.experience,
+      stability: listing.stability || "market",
     };
     state.jobMonths = 0;
     state.workHours = listing.hours;
@@ -490,9 +493,10 @@
     need -= fromCheck;
     state.savings = round(state.savings - need);
     if (state.ownedHome) return { ok: false, message: "Sell the owned home before renting." };
-    state.housing = { id: listing.id, kind: listing.kind, rent: listing.rent, utilities: listing.utilities, insurance: listing.insurance, maintenance: 0, tax: 0, neighborhood: listing.neighborhood, location: listing.location, deposit };
+    state.housing = { id: listing.id, kind: listing.kind, rent: listing.rent, utilities: listing.utilities, insurance: listing.insurance, maintenance: 0, tax: 0, commute: listing.commute, neighborhood: listing.neighborhood, location: listing.location, deposit };
+    state.flags.housingChoice = listing.neighborhood + " rent " + listing.rent;
     state.location = listing.location;
-    log(state, "Rented a " + listing.kind + " in " + listing.neighborhood + ".");
+    log(state, "Rented " + (/^[aeiou]/i.test(listing.kind) ? "an " : "a ") + listing.kind + " in " + listing.neighborhood + ".");
     explain(state, "rent");
     return { ok: true, message: "Lease started. Deposit and moving costs were paid." };
   }
@@ -1018,6 +1022,7 @@
 
   function advanceMonth(state) {
     if (state.ended) return { ok: false, message: "This life has ended.", paused: false };
+    if (state.pendingScenario) return { ok: false, message: "See what happened first.", paused: true };
     if (state.pending) return { ok: false, message: "Resolve the current event first.", paused: true };
 
     state.month += 1;
@@ -1186,6 +1191,9 @@
     checkGoals(state);
     snapshot(state);
 
+    const later = startLaterScenarios(state);
+    if (later) return later;
+
     const event = pickEvent(state);
     if (event) {
       state.pending = event;
@@ -1261,6 +1269,7 @@
       children: state.children,
       goals: state.achievements.slice(),
       timeline: state.timeline.slice(0, 24),
+      scenarios: (state.scenarioResults || []).map((row) => row.summary),
     };
     log(state, "End of life at age " + state.age + ".");
   }
@@ -1285,8 +1294,184 @@
     return { ok: true, message: "This life has ended." };
   }
 
+  function housingCost(state) {
+    const housing = state.housing || {};
+    return round((housing.rent || 0) + (housing.mortgage || 0) + (housing.utilities || 0) + (housing.insurance || 0));
+  }
+
+  function payFromReserves(state, amount) {
+    amount = round(amount);
+    const used = { emergency: 0, savings: 0, checking: 0, card: 0 };
+    let left = amount;
+    ["emergency", "savings", "checking"].forEach((name) => {
+      const take = Math.min(state[name] || 0, left);
+      state[name] = round((state[name] || 0) - take);
+      used[name] = round(take);
+      left = round(left - take);
+    });
+    if (left > 0) {
+      if (!state.card) state.card = { balance: 0, limit: 1500, apr: 0.22 };
+      state.card.balance = round(state.card.balance + left);
+      used.card = left;
+      state.flags.hadCard = true;
+    }
+    let from = "card";
+    if (!used.card && !used.checking && !used.savings) from = "emergency";
+    else if (!used.card && !used.checking) from = used.emergency ? "emergency and savings" : "savings";
+    else if (!used.card) from = used.emergency || used.savings ? "cash on hand" : "checking";
+    return { from, card: used.card, used };
+  }
+
+  function repairScenario(state) {
+    let cost = 720;
+    const because = [];
+    const homeName = state.housing && state.housing.neighborhood ? state.housing.neighborhood : "the current home";
+    const insurance = state.housing ? state.housing.insurance || 0 : 0;
+    if (insurance >= 40) {
+      cost -= 160;
+      because.push("The " + homeName + " choice included insurance of " + money(insurance) + ", which lowered the repair.");
+    } else {
+      because.push("The " + homeName + " insurance is " + money(insurance) + ", so the repair stayed close to the full bill.");
+    }
+    if (state.vehicles[0] && !state.vehicles[0].leased && state.vehicles[0].condition < 70) {
+      cost += 90;
+      because.push("The car's condition added to the repair.");
+    }
+    const commute = state.housing && state.housing.commute ? state.housing.commute : 20;
+    let stress = 2;
+    if (commute >= 24) {
+      stress += 2;
+      because.push("The commute is " + commute + " minutes, which added stress while the repair was handled.");
+    } else {
+      because.push("The commute is " + commute + " minutes.");
+    }
+    if (housingCost(state) >= 1500) {
+      stress += 2;
+      because.push("The " + homeName + " monthly housing cost is " + money(housingCost(state)) + ", so cash was already tighter.");
+    } else {
+      because.push("The " + homeName + " monthly housing cost is " + money(housingCost(state)) + ".");
+    }
+    if (debtTotal(state) > 1000) {
+      stress += 2;
+      because.push("Existing debt of " + money(debtTotal(state)) + " made the bill harder to carry.");
+    }
+    const before = { checking: state.checking, savings: state.savings, emergency: state.emergency, card: state.card ? state.card.balance : 0, stress: state.stress };
+    const paid = payFromReserves(state, cost);
+    const paidParts = [];
+    if (paid.used.emergency) paidParts.push("emergency " + money(paid.used.emergency));
+    if (paid.used.savings) paidParts.push("savings " + money(paid.used.savings));
+    if (paid.used.checking) paidParts.push("checking " + money(paid.used.checking));
+    if (paid.used.card) paidParts.push("a card " + money(paid.used.card));
+    paid.from = paidParts.join(" and ") || paid.from;
+    if (paid.used.emergency >= cost) {
+      because.push("Emergency savings covered the bill, so checking and the card were left alone.");
+    } else if (paid.used.emergency > 0) {
+      stress += 1;
+      because.push("Emergency savings covered " + money(paid.used.emergency) + " of the bill. The rest came from the other accounts.");
+    } else if (paid.used.card) {
+      stress += 6;
+      because.push("There was no emergency fund, and cash on hand did not cover the bill. " + money(paid.used.card) + " went on a card.");
+    } else if (paid.used.checking) {
+      stress += 3;
+      because.push("There was no emergency fund. The bill used " + paid.from + ".");
+    } else {
+      stress += 2;
+      because.push("There was no emergency fund, so the bill came from savings.");
+    }
+    state.stress = clamp(state.stress + stress, 0, 100);
+    const cashChange = round((state.checking + state.savings + state.emergency) - (before.checking + before.savings + before.emergency) - paid.card);
+    return {
+      title: "Repair bill",
+      kind: "setback",
+      cost,
+      cashChange,
+      stressChange: state.stress - before.stress,
+      paidFrom: paid.from,
+      because,
+      summary: "Repair bill " + money(cost) + ". Cash changed by " + money(cashChange) + ". Stress changed by " + (state.stress - before.stress) + ". Paid from " + paid.from + ". " + because.join(" "),
+    };
+  }
+
+  function opportunityScenario(state) {
+    const because = [];
+    let cash = 180;
+    let stress = 1;
+    const commute = state.housing && state.housing.commute ? state.housing.commute : 20;
+    const steady = state.job && state.job.stability === "steady";
+    if (steady) {
+      cash += 140;
+      because.push("The job is listed as steady, so the raise was larger.");
+    } else {
+      because.push("The job is listed as market-based, so the raise was smaller.");
+    }
+    if (state.skills >= 2) {
+      cash += 60;
+      because.push("Skills of " + state.skills + " added to the opportunity.");
+    } else {
+      because.push("Skills are " + state.skills + ".");
+    }
+    if (commute <= 16) {
+      cash += 90;
+      because.push("The " + commute + "-minute commute left time for the extra work.");
+    } else {
+      stress += 2;
+      because.push("The " + commute + "-minute commute used time, so the extra pay was smaller and stress rose.");
+    }
+    if (state.job && state.job.hours > 36) {
+      cash -= 40;
+      stress += 1;
+      because.push("The job's " + state.job.hours + " hours left less room for the extra work.");
+    }
+    cash = Math.max(80, cash);
+    const beforeStress = state.stress;
+    state.checking = round(state.checking + cash);
+    if (state.job && steady) state.job.salary = Math.round(state.job.salary + 80);
+    state.stress = clamp(state.stress + stress, 0, 100);
+    return {
+      title: "Raise and side income",
+      kind: "opportunity",
+      cashChange: cash,
+      stressChange: state.stress - beforeStress,
+      because,
+      summary: "Raise and side income added " + money(cash) + ". Stress changed by " + (state.stress - beforeStress) + ". " + because.join(" "),
+    };
+  }
+
+  function startLaterScenarios(state) {
+    if (state.flags.scenariosDone || state.pendingScenario) return null;
+    if (!state.job || state.monthsLived < 1) return null;
+    state.pendingScenario = {
+      id: "repair",
+      title: "Repair bill",
+      description: "A repair bill arrived after the housing and job choices already made. The result depends on insurance, savings, debt, housing cost, and the commute.",
+    };
+    return { ok: true, paused: true, message: state.pendingScenario.title };
+  }
+
+  function resolveScenario(state) {
+    const pending = state.pendingScenario;
+    if (!pending) return { ok: false, message: "No later scenario is waiting." };
+    const result = pending.id === "repair" ? repairScenario(state) : opportunityScenario(state);
+    state.scenarioResults = state.scenarioResults || [];
+    state.scenarioResults.push(result);
+    log(state, result.summary);
+    note(state, result.summary);
+    state.pendingScenario = null;
+    if (pending.id === "repair") {
+      state.pendingScenario = {
+        id: "opportunity",
+        title: "Raise and side income",
+        description: "A raise and a short side job are available. The amount depends on job stability, skills, hours, and the commute from the current home.",
+      };
+      return { ok: true, message: result.summary, result, next: true };
+    }
+    state.flags.scenariosDone = true;
+    return { ok: true, message: result.summary, result, next: false };
+  }
+
   function nextStep(state) {
     if (state.ended) return { short: "Read the report", title: "This life has ended", detail: "Open the lifetime report. It uses only what this life recorded.", view: "Overview", action: "report" };
+    if (state.pendingScenario) return { short: "See what happened", title: state.pendingScenario.title, detail: state.pendingScenario.description, view: "Events", action: "scenario" };
     if (state.pending) return { short: "Decide the event", title: "A decision is waiting", detail: state.pending.title + ". The calendar stays paused until you choose. Each option changes money, time, or a relationship.", view: "Events", action: "event" };
     if (state.interview) return { short: "Finish the interview", title: "The interview is open", detail: "Answer the current question. The employer scores the answers together with the labor market. One answer is not always the best one.", view: "Career", action: "interview" };
     if (state.offer) return { short: "Decide the offer", title: "A job offer is open", detail: "You can negotiate, accept, or decline. Accepting changes this month's pay and hours. Declining keeps the search open.", view: "Career" };
@@ -1506,7 +1691,7 @@
 
     root.LifeEngine = {
     finishLife, nextStep, lesson, withdrawProgram, changeMajor, applyScholarship,
-    refinanceMortgage, returnLease, retire, withdrawRetirement, payCard,
+    refinanceMortgage, returnLease, retire, withdrawRetirement, payCard, resolveScenario,
     MONTHS, money, round, createLife, advance, advanceMonth, resolveEvent,
     applyProgram, startInterview, answerInterview, negotiate, acceptOffer, quitJob,
     buyVehicle, sellVehicle, rentHome, buyHome, sellHome, extraMortgage, transfer,

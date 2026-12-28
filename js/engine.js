@@ -171,6 +171,7 @@
       workHours: 0,
     };
     applyScenario(state, scenario);
+    if (state.job) state.flags.startIndustry = state.job.industry;
     state.housing = starterHousing(state);
     log(state, state.name + " starts at age " + state.age + " in " + locOf(state).name + ".");
     snapshot(state);
@@ -297,7 +298,34 @@
     if (listing.location && listing.location !== state.location && !listing.remote) {
       note(state, "This job is in " + listing.location + ". You still live in " + state.location + " until you move.");
     }
+    if (!state.flags.startIndustry) state.flags.startIndustry = listing.industry;
     if (!silent) log(state, "Started as " + listing.title + " at " + listing.employer + " for " + money(salary) + " a month.");
+  }
+
+  function interviewQuestions(listing) {
+    const payLead = listing.industry === "hospitality" || listing.industry === "transportation";
+    return [
+      { q: "Why do you want this job?", options: [
+        { id: "why-fit", text: "The work matches what I have practiced, and I want to grow in this team.", score: listing.industry === "software" ? 2 : 1 },
+        { id: "why-pay", text: "I need reliable pay, and I can do the hours.", score: payLead ? 2 : 0 },
+        { id: "why-learn", text: "I want to learn the work and I can show related effort.", score: 1 },
+      ] },
+      { q: "Tell us about a difficult problem.", options: [
+        { id: "prob-blame", text: "Other people caused it, so I waited.", score: 0 },
+        { id: "prob-steps", text: "I broke it into steps, asked for the missing fact, and checked the result.", score: 2 },
+        { id: "prob-solo", text: "I stayed late and fixed it alone without telling anyone.", score: listing.stability === "steady" ? 0 : 1 },
+      ] },
+      { q: "A colleague disagreed with your approach. What did you do?", options: [
+        { id: "talk-listen", text: "I asked what they saw, then we tested the safer option.", score: 2 },
+        { id: "talk-win", text: "I held my position until they agreed.", score: 0 },
+        { id: "talk-manager", text: "I asked a manager to decide before we lost more time.", score: 1 },
+      ] },
+      { q: "What are your salary expectations?", options: [
+        { id: "pay-low", text: "Anything above the bottom of the range.", score: 1 },
+        { id: "pay-mid", text: "Near the middle of the posted range, based on the work.", score: 2 },
+        { id: "pay-high", text: "Above the posted range, with no flexibility.", score: 0 },
+      ] },
+    ];
   }
 
   function startInterview(state, jobId) {
@@ -309,23 +337,7 @@
       jobId,
       step: 0,
       score: 0,
-      questions: [
-        { q: "Why do you want this job?", options: [
-          { id: "why-fit", text: "The work matches what I have practiced, and I want to grow in this team.", score: 2 },
-          { id: "why-pay", text: "I mainly need the paycheck.", score: 0 },
-          { id: "why-learn", text: "I want to learn the work and I can show related effort.", score: 1 },
-        ] },
-        { q: "Tell us about a difficult problem.", options: [
-          { id: "prob-blame", text: "Other people caused it, so I waited.", score: 0 },
-          { id: "prob-steps", text: "I broke it into steps, asked for the missing fact, and checked the result.", score: 2 },
-          { id: "prob-solo", text: "I stayed late and fixed it alone without telling anyone.", score: 1 },
-        ] },
-        { q: "What are your salary expectations?", options: [
-          { id: "pay-low", text: "Anything above the bottom of the range.", score: 1 },
-          { id: "pay-mid", text: "Near the middle of the posted range, based on the work.", score: 2 },
-          { id: "pay-high", text: "Above the posted range, with no flexibility.", score: 0 },
-        ] },
-      ],
+      questions: interviewQuestions(listing),
     };
     return { ok: true, message: "Interview started." };
   }
@@ -341,7 +353,7 @@
     if (interview.step < interview.questions.length) return { ok: true, message: "Next question." };
     const listing = C.jobs.find((j) => j.id === interview.jobId);
     const market = state.economy.unemployment > 0.07 ? -1 : 0;
-    const passed = interview.score + market >= 4;
+    const passed = interview.score + market >= 5;
     state.interview = null;
     if (!passed) {
       note(state, listing.employer + " did not make an offer.");
@@ -370,6 +382,20 @@
       state.offer.remote = true;
       return { ok: true, message: "Remote work added to the offer." };
     }
+    if (ask === "bonus") {
+      const bonus = state.economy.unemployment < 0.06 ? 800 : 250;
+      state.offer.bonus = (state.offer.bonus || 0) + bonus;
+      return { ok: true, message: "Signing bonus set to " + money(state.offer.bonus) + "." };
+    }
+    if (ask === "benefits" && !listing.benefits) {
+      state.offer.benefits = true;
+      return { ok: true, message: "The offer now includes benefits." };
+    }
+    if (ask === "hours" && listing.hours > 32) {
+      state.offer.hours = listing.hours - 4;
+      state.offer.salary = Math.round(state.offer.salary * 0.92);
+      return { ok: true, message: "Hours reduced. Salary adjusted to " + money(state.offer.salary) + "." };
+    }
     return { ok: false, message: "That request was declined." };
   }
 
@@ -379,6 +405,10 @@
     if (state.job) log(state, "Left " + state.job.title + ".");
     hire(state, listing, state.offer.salary, false);
     state.job.vacation = state.offer.vacation;
+    if (state.offer.hours) state.job.hours = state.offer.hours;
+    if (state.offer.benefits) state.job.benefits = true;
+    if (state.offer.remote) state.job.remote = true;
+    if (state.offer.bonus) state.checking = round(state.checking + state.offer.bonus);
     state.offer = null;
     return { ok: true, message: "You accepted the offer." };
   }
@@ -402,36 +432,44 @@
       const score = creditScore(state);
       if (score < 580) return { ok: false, message: "The lender declined. The credit score is too low for this loan." };
       const down = round(price * 0.1);
-      if (state.checking < down) return { ok: false, message: "Financing needs a 10% down payment." };
-      state.checking = round(state.checking - down);
+      if (state.checking + state.savings < down) return { ok: false, message: "Financing needs a 10% down payment of " + money(down) + "." };
+      let downNeed = down;
+      const downFromCheck = Math.min(state.checking, downNeed);
+      state.checking = round(state.checking - downFromCheck);
+      downNeed -= downFromCheck;
+      state.savings = round(state.savings - downNeed);
       const principal = price - down;
       const rate = score >= 720 ? 0.06 : score >= 640 ? 0.09 : 0.14;
       const payment = mortgagePayment(principal, rate, 5);
       state.debts.push({ id: "car-" + listing.id, name: listing.make + " loan", balance: principal, rate, payment, kind: "auto" });
       state.credit.inquiries += 1;
+      state.flags.hadDebt = true;
       explain(state, "debt");
+      listing.financedPayment = payment;
     } else if (how === "lease") {
+      if (state.flags.lease) return { ok: false, message: "Return the current lease before starting another." };
       const monthly = round(price * 0.018);
-      state.flags.lease = { name: listing.make + " " + listing.model, payment: monthly, left: 36 };
+      if (state.checking < monthly) return { ok: false, message: "The first lease payment is " + money(monthly) + "." };
+      state.flags.lease = { name: listing.year + " " + listing.make + " " + listing.model, payment: monthly, left: 36, vehicleId: listing.id };
       state.checking = round(state.checking - monthly);
       explain(state, "lease");
     } else return { ok: false, message: "Choose cash, finance, or lease." };
-    if (how !== "lease") {
-      state.vehicles.push({
-        id: listing.id, name: listing.year + " " + listing.make + " " + listing.model,
-        value: price, condition: listing.condition, mileage: listing.mileage, mpg: listing.mpg,
-        fuel: Math.round((listing.powertrain === "electric" ? 45 : 120) * state.economy.fuel),
-        insurance: listing.insurance, reliability: listing.reliability,
-      });
-    }
+    state.vehicles.push({
+      id: listing.id, name: listing.year + " " + listing.make + " " + listing.model,
+      value: how === "lease" ? 0 : price, condition: listing.condition, mileage: listing.mileage, mpg: listing.mpg,
+      fuel: Math.round((listing.powertrain === "electric" ? 45 : 120) * state.economy.fuel),
+      insurance: listing.insurance, reliability: listing.reliability, leased: how === "lease",
+    });
     log(state, "Acquired " + listing.year + " " + listing.make + " " + listing.model + " by " + how + ".");
-    return { ok: true, message: "Vehicle acquired." };
+    const financed = state.debts.find((debt) => debt.id === "car-" + listing.id);
+    return { ok: true, message: how === "lease" ? "Lease started. You can use the car. You do not own it." : how === "finance" ? "Vehicle financed. Down payment " + money(round(price * 0.1)) + ". Loan payment " + money(financed ? financed.payment : 0) + " a month." : "Vehicle bought with cash." };
   }
 
   function sellVehicle(state, vehicleId) {
     const index = state.vehicles.findIndex((v) => v.id === vehicleId);
     if (index < 0) return { ok: false, message: "You do not own that vehicle." };
     const car = state.vehicles[index];
+    if (car.leased) return { ok: false, message: "A leased car is returned, not sold." };
     state.vehicles.splice(index, 1);
     state.checking = round(state.checking + car.value);
     log(state, "Sold " + car.name + " for " + money(car.value) + ".");
@@ -551,18 +589,45 @@
     return { ok: true, message: "Retirement contribution posted" + (match ? ", including an employer match of " + money(match) : "") + "." };
   }
 
+  const BUSINESS = {
+    consulting: { startup: 2800, equipment: 900, premises: 0, insurance: 40, revenue: 2100 },
+    technology: { startup: 5200, equipment: 2400, premises: 420, insurance: 70, revenue: 2800 },
+    retail: { startup: 6400, equipment: 1800, premises: 900, insurance: 90, revenue: 3200 },
+    construction: { startup: 7000, equipment: 3200, premises: 280, insurance: 110, revenue: 3400 },
+    manufacturing: { startup: 9000, equipment: 4800, premises: 700, insurance: 130, revenue: 3800 },
+    transportation: { startup: 5600, equipment: 2600, premises: 240, insurance: 120, revenue: 3000 },
+    hospitality: { startup: 7800, equipment: 2200, premises: 1100, insurance: 100, revenue: 3500 },
+    "professional services": { startup: 3400, equipment: 800, premises: 180, insurance: 50, revenue: 2400 },
+  };
+
   function startBusiness(state, category) {
     if (state.business) return { ok: false, message: "A business is already open." };
-    const startup = 3500;
+    const plan = BUSINESS[category] || BUSINESS.consulting;
+    const startup = plan.startup;
     if (state.checking + state.savings < startup) return { ok: false, message: "Startup costs are " + money(startup) + "." };
     let need = startup;
     const from = Math.min(state.checking, need);
     state.checking = round(state.checking - from);
     state.savings = round(state.savings - (need - from));
-    state.business = { category: category || "consulting", cash: 1200, equipment: 1800, employees: 0, revenue: 0, profit: 0, months: 0, demand: 1 };
+    state.business = {
+      category: category || "consulting",
+      cash: round(startup * 0.25),
+      equipment: plan.equipment,
+      premises: plan.premises,
+      insurance: plan.insurance,
+      baseRevenue: plan.revenue,
+      employees: 0,
+      revenue: 0,
+      profit: 0,
+      months: 0,
+      demand: 1,
+      loan: 0,
+      loanPayment: 0,
+    };
+    state.flags.hadBusiness = true;
     log(state, "Started a " + state.business.category + " business.");
     explain(state, "cashflow");
-    return { ok: true, message: "Business opened." };
+    return { ok: true, message: "Business opened. Startup cost " + money(startup) + "." };
   }
 
   function businessAction(state, action) {
@@ -570,20 +635,48 @@
     if (action === "hire") {
       if (state.business.cash < 800) return { ok: false, message: "The business needs cash to hire." };
       state.business.employees += 1;
-      state.business.cash -= 400;
-      return { ok: true, message: "Hired an employee." };
+      state.business.cash = round(state.business.cash - 400);
+      return { ok: true, message: "Hired an employee. Payroll rises next month." };
     }
     if (action === "market") {
-      if (state.checking < 300) return { ok: false, message: "Not enough personal cash for marketing." };
-      state.checking -= 300;
+      if (state.business.cash < 300 && state.checking < 300) return { ok: false, message: "Marketing needs $300." };
+      if (state.business.cash >= 300) state.business.cash = round(state.business.cash - 300);
+      else state.checking = round(state.checking - 300);
       state.business.demand = round(state.business.demand + 0.08);
-      return { ok: true, message: "Marketing raised demand a little." };
+      return { ok: true, message: "Marketing raised demand a little. It does not guarantee sales." };
+    }
+    if (action === "equipment") {
+      if (state.business.cash < 1200) return { ok: false, message: "Equipment costs $1,200 from business cash." };
+      state.business.cash = round(state.business.cash - 1200);
+      state.business.equipment = round(state.business.equipment + 1200);
+      state.business.demand = round(state.business.demand + 0.04);
+      return { ok: true, message: "Bought equipment. Capacity rose a little." };
+    }
+    if (action === "expand") {
+      if (state.business.cash < 800) return { ok: false, message: "A larger premises needs $800 from business cash." };
+      state.business.cash = round(state.business.cash - 800);
+      state.business.premises = round(state.business.premises + 180);
+      state.business.demand = round(state.business.demand + 0.06);
+      return { ok: true, message: "Premises expanded. Monthly premises cost rose." };
+    }
+    if (action === "loan") {
+      if (state.business.loan > 0) return { ok: false, message: "A business loan is already open." };
+      if (creditScore(state) < 600) return { ok: false, message: "The lender declined the business loan." };
+      const amount = 4000;
+      state.business.loan = amount;
+      state.business.loanPayment = mortgagePayment(amount, 0.11, 3);
+      state.business.cash = round(state.business.cash + amount);
+      state.credit.inquiries += 1;
+      return { ok: true, message: "Business loan of " + money(amount) + " added. Payment " + money(state.business.loanPayment) + " a month." };
     }
     if (action === "close") {
-      state.checking = round(state.checking + Math.max(0, state.business.cash));
+      state.checking = round(state.checking + Math.max(0, state.business.cash) - Math.max(0, state.business.loan || 0));
+      if (state.business.loan > Math.max(0, state.business.cash)) {
+        state.debts.push({ id: "biz-left", name: "Business loan balance", balance: round(state.business.loan - Math.max(0, state.business.cash)), rate: 0.11, payment: 120, kind: "personal" });
+      }
       log(state, "Closed the business.");
       state.business = null;
-      return { ok: true, message: "Business closed." };
+      return { ok: true, message: "Business closed. Remaining cash came back, and any unpaid business loan stayed with you." };
     }
     return { ok: false, message: "Unknown business action." };
   }
@@ -689,16 +782,62 @@
   }
 
   function pickEvent(state) {
-    const pool = C.events.filter((event) => {
-      if (event.category === "career" && !state.job) return false;
-      if (event.category === "business" && !state.business) return false;
-      if (event.category === "transportation" && !state.vehicles.length) return false;
-      if (event.category === "housing" && !state.housing) return false;
-      if (event.category === "education" && !(state.education && state.education.enrolled)) return false;
-      return true;
+    if ((state.flags.eventWait || 0) > 0) {
+      state.flags.eventWait -= 1;
+      return null;
+    }
+    const seen = state.flags.seenEvents || [];
+    const interestCats = {
+      building: ["housing", "business"],
+      care: ["health", "family"],
+      numbers: ["financial", "economic"],
+      outdoors: ["transportation"],
+      teaching: ["education"],
+      machines: ["transportation", "career"],
+      design: ["career"],
+      service: ["relationships", "career"],
+    };
+    const pool = [];
+    C.events.forEach((event) => {
+      if (event.category === "career" && !state.job) return;
+      if (event.category === "business" && !state.business) return;
+      if (event.category === "transportation" && !state.vehicles.length) return;
+      if (event.category === "housing" && !state.housing) return;
+      if (event.category === "education" && !(state.education && state.education.enrolled)) return;
+      if (seen.indexOf(event.id) >= 0) return;
+      pool.push(event);
+      (state.interests || []).forEach((interest) => {
+        if ((interestCats[interest] || []).indexOf(event.category) >= 0) pool.push(event);
+      });
     });
-    if (!pool.length || rng(state) > 0.42) return null;
-    return pool[Math.floor(rng(state) * pool.length)];
+    if (!pool.length || rng(state) > 0.28) return null;
+    const event = pool[Math.floor(rng(state) * pool.length)];
+    state.flags.seenEvents = seen.concat([event.id]).slice(-40);
+    state.flags.eventWait = 2;
+    return event;
+  }
+
+  function spend(state, amount, preferSavings) {
+    amount = round(amount);
+    if (preferSavings && state.savings >= amount) {
+      state.savings = round(state.savings - amount);
+      return "savings";
+    }
+    if (state.checking >= amount) {
+      state.checking = round(state.checking - amount);
+      return "checking";
+    }
+    if (state.savings >= amount) {
+      state.savings = round(state.savings - amount);
+      return "savings";
+    }
+    const short = round(amount - state.checking - state.savings);
+    state.checking = 0;
+    state.savings = 0;
+    if (!state.card) state.card = { balance: 0, limit: 1500, apr: 0.22 };
+    state.card.balance = round(state.card.balance + short);
+    state.flags.hadCard = true;
+    return "card";
   }
 
   function resolveEvent(state, choiceIndex) {
@@ -706,63 +845,175 @@
     if (!event) return { ok: false, message: "No event is waiting." };
     const choice = event.choices[choiceIndex];
     if (!choice) return { ok: false, message: "Choose a response." };
-    if (event.category === "financial") {
-      const cost = 180 + Math.round(rng(state) * 400);
-      if (choiceIndex === 0) state.checking = round(Math.max(0, state.checking - cost));
-      if (choiceIndex === 1) state.savings = round(Math.max(0, state.savings - cost));
-      if (choiceIndex === 2) {
-      if (!state.card) state.card = { balance: 0, limit: 1500, apr: 0.22 };
-      state.card.balance = round(state.card.balance + cost);
-      state.flags.hadCard = true;
-      }
-      note(state, choice + ". Cost " + money(cost) + ".");
-    } else if (event.category === "career") {
-      if (choiceIndex === 0 && state.job) {
+    const text = choice.toLowerCase();
+    let outcome = choice + ".";
+
+    if (event.id === "career-0" && state.job) {
+      if (choiceIndex === 0) {
         state.job.salary = Math.round(state.job.salary * 1.12);
         state.location = state.location === "seattle" ? "portland" : "seattle";
+        state.housing = starterHousing(state);
+        state.flags.relocated = true;
         state.relationships.family = clamp(state.relationships.family - 6, 0, 100);
-        log(state, "Relocated for a higher salary.");
-      } else if (choiceIndex === 1) note(state, "You asked to stay remote. The employer may not agree next time.");
-      else if (choiceIndex === 2 && state.job) { state.checking = round(state.checking + 1500); note(state, "A relocation package added cash."); }
-      else note(state, "You declined the offer.");
+        outcome = "You relocated. Salary rose, housing restarted, and family time dropped.";
+      } else if (choiceIndex === 1) {
+        state.job.remote = rng(state) > 0.45;
+        outcome = state.job.remote ? "The employer agreed to remote work. Pay stayed the same." : "The employer declined remote work. You kept the current job.";
+      } else if (choiceIndex === 2) {
+        state.checking = round(state.checking + 1500);
+        outcome = "A relocation package added $1,500. You have not moved yet.";
+      } else outcome = "You declined the offer and kept the current job and city.";
       explain(state, "move");
+    } else if (event.category === "financial") {
+      const cost = 160 + Math.round(rng(state) * 280);
+      if (text.indexOf("saving") >= 0 || text.indexOf("emergency") >= 0) {
+        spend(state, cost, true);
+        outcome = choice + ". " + money(cost) + " came from savings when savings could cover it.";
+      } else if (text.indexOf("card") >= 0) {
+        if (!state.card) state.card = { balance: 0, limit: 1500, apr: 0.22 };
+        state.card.balance = round(state.card.balance + cost);
+        state.flags.hadCard = true;
+        outcome = choice + ". " + money(cost) + " went on the card and will gather interest.";
+        explain(state, "debt");
+      } else if (text.indexOf("plan") >= 0 || text.indexOf("delay") >= 0 || text.indexOf("contest") >= 0 || text.indexOf("dispute") >= 0) {
+        spend(state, round(cost * 0.4), false);
+        state.stress = clamp(state.stress + 2, 0, 100);
+        outcome = choice + ". Part of the cost moved to a later month, and stress rose.";
+      } else if (text.indexOf("decline") >= 0 || text.indexOf("skip") >= 0 || text.indexOf("ignore") >= 0 || text.indexOf("without") >= 0) {
+        state.relationships.friends = clamp(state.relationships.friends - 2, 0, 100);
+        outcome = choice + ". No cash left, and the request stayed unmet.";
+      } else {
+        const from = spend(state, cost, false);
+        outcome = choice + ". Cost " + money(cost) + " from " + from + ".";
+      }
+    } else if (event.category === "career" && state.job) {
+      if (choiceIndex === 0) {
+        state.job.salary = Math.round(state.job.salary * 1.03);
+        state.stress = clamp(state.stress + 2, 0, 100);
+        outcome = choice + ". Pay or standing improved a little, and the week got heavier.";
+      } else if (choiceIndex === 1) {
+        state.stress = clamp(state.stress - 1, 0, 100);
+        outcome = choice + ". You protected the current arrangement.";
+      } else {
+        state.skills += 1;
+        outcome = choice + ". You spent time on the longer path.";
+      }
     } else if (event.category === "education" && state.education) {
-      if (choiceIndex === 0) { state.workHours = Math.max(0, state.workHours - 8); state.education.performance += 6; }
-      if (choiceIndex === 1) { state.checking = round(Math.max(0, state.checking - 80)); state.education.performance += 4; }
-      if (choiceIndex === 2) state.education.performance -= 5;
-    } else if (event.category === "housing" && state.housing && state.housing.rent) {
-      if (choiceIndex === 0) state.housing.rent = Math.round(state.housing.rent * 1.06);
-      if (choiceIndex === 1) state.housing.rent = Math.round(state.housing.rent * 1.02);
-      if (choiceIndex === 2) state.housing = starterHousing(state);
+      if (text.indexOf("change major") >= 0) {
+        const other = C.programs.find((p) => p.kind === state.education.kind && p.id !== state.education.programId);
+        if (other) changeMajor(state, other.id);
+        outcome = "You changed program. Some progress carried over.";
+      } else if (text.indexOf("apply") >= 0 && event.title.indexOf("Scholarship") >= 0) {
+        const result = applyScholarship(state);
+        outcome = result.message;
+      } else if (choiceIndex === 0) {
+        state.studyHours = 20;
+        state.education.performance = clamp(state.education.performance + 5, 0, 100);
+        outcome = choice + ". Study time rose and performance improved.";
+      } else if (choiceIndex === 1) {
+        spend(state, 80, false);
+        state.education.performance = clamp(state.education.performance + 3, 0, 100);
+        outcome = choice + ". A small cost bought some help.";
+      } else {
+        state.education.performance = clamp(state.education.performance - 4, 0, 100);
+        outcome = choice + ". Performance slipped.";
+      }
+    } else if (event.category === "housing" && state.housing) {
+      if (text.indexOf("renew") >= 0 && state.housing.rent) {
+        state.housing.rent = Math.round(state.housing.rent * 1.06);
+        outcome = "Rent renewed at " + money(state.housing.rent) + ".";
+      } else if (text.indexOf("negotiat") >= 0 && state.housing.rent) {
+        state.housing.rent = Math.round(state.housing.rent * 1.02);
+        outcome = "The landlord accepted a smaller increase. Rent is now " + money(state.housing.rent) + ".";
+      } else if (text.indexOf("move") >= 0) {
+        state.housing = starterHousing(state);
+        outcome = "You moved back to a starter apartment. Moving costs still apply on the next lease.";
+      } else if (choiceIndex === 0) {
+        outcome = choice + ". The housing issue was handled without a rent change.";
+      } else {
+        spend(state, 90, false);
+        outcome = choice + ". You paid a small housing cost.";
+      }
     } else if (event.category === "transportation" && state.vehicles[0]) {
-      if (choiceIndex === 0) { state.checking = round(Math.max(0, state.checking - 420)); state.vehicles[0].condition = clamp(state.vehicles[0].condition + 8, 0, 100); }
-      if (choiceIndex === 1) state.vehicles[0].reliability = clamp(state.vehicles[0].reliability - 12, 0, 100);
-      if (choiceIndex === 2) sellVehicle(state, state.vehicles[0].id);
-    } else if (event.category === "family") {
-      if (choiceIndex === 0) { state.checking = round(Math.max(0, state.checking - 200)); state.relationships.family = clamp(state.relationships.family + 5, 0, 100); }
-      if (choiceIndex === 1) state.relationships.family = clamp(state.relationships.family + 3, 0, 100);
-      if (choiceIndex === 2) state.relationships.family = clamp(state.relationships.family - 4, 0, 100);
-    } else if (event.category === "relationships") {
-      if (choiceIndex === 0) { state.relationships.partner = clamp(state.relationships.partner + 5, 0, 100); state.relationships.friends = clamp(state.relationships.friends + 2, 0, 100); }
-      if (choiceIndex === 1) state.stress = clamp(state.stress + 3, 0, 100);
-      if (choiceIndex === 2) state.relationships.friends = clamp(state.relationships.friends + 2, 0, 100);
+      if (text.indexOf("sell") >= 0) {
+        const sold = sellVehicle(state, state.vehicles[0].id);
+        outcome = sold.message;
+      } else if (choiceIndex === 0) {
+        spend(state, 280, false);
+        state.vehicles[0].condition = clamp(state.vehicles[0].condition + 8, 0, 100);
+        outcome = choice + ". The repair cost cash and improved condition.";
+      } else {
+        state.vehicles[0].reliability = clamp(state.vehicles[0].reliability - 8, 0, 100);
+        outcome = choice + ". Reliability dropped.";
+      }
+    } else if (event.category === "family" || event.category === "relationships") {
+      if (choiceIndex === 0) {
+        if (event.category === "family") spend(state, 120, false);
+        state.relationships.family = clamp(state.relationships.family + 4, 0, 100);
+        state.relationships.friends = clamp(state.relationships.friends + 3, 0, 100);
+        state.freeTime = clamp(state.freeTime - 3, 0, 100);
+        if (text.indexOf("travel") >= 0 || text.indexOf("go") === 0) state.flags.traveled = true;
+        outcome = choice + ". The relationship improved, and time or cash was used.";
+      } else if (choiceIndex === 2) {
+        state.relationships.family = clamp(state.relationships.family - 3, 0, 100);
+        outcome = choice + ". The tie weakened a little.";
+      } else {
+        state.stress = clamp(state.stress + 2, 0, 100);
+        outcome = choice + ". You kept the current schedule.";
+      }
     } else if (event.category === "health") {
-      if (choiceIndex === 0) { state.checking = round(Math.max(0, state.checking - 90)); state.health = clamp(state.health + 3, 0, 100); }
-      if (choiceIndex === 1) state.health = clamp(state.health - 4, 0, 100);
-      if (choiceIndex === 2) { state.checking = round(Math.max(0, state.checking - 220)); state.health = clamp(state.health + 2, 0, 100); }
+      if (choiceIndex === 1) {
+        state.health = clamp(state.health - 3, 0, 100);
+        outcome = choice + ". Waiting saved money now and health slipped.";
+      } else {
+        spend(state, choiceIndex === 2 ? 180 : 80, false);
+        state.health = clamp(state.health + 3, 0, 100);
+        outcome = choice + ". Care cost money and health improved.";
+      }
       explain(state, "healthcost");
     } else if (event.category === "business" && state.business) {
-      if (choiceIndex === 0) state.business.demand = round(Math.max(0.5, state.business.demand - 0.02));
-      if (choiceIndex === 1) businessAction(state, "market");
+      if (text.indexOf("hire") >= 0) outcome = businessAction(state, "hire").message;
+      else if (text.indexOf("market") >= 0 || text.indexOf("service") >= 0) outcome = businessAction(state, "market").message;
+      else if (text.indexOf("loan") >= 0) outcome = businessAction(state, "loan").message;
+      else if (text.indexOf("personal cash") >= 0) {
+        const move = Math.min(600, state.checking);
+        state.checking = round(state.checking - move);
+        state.business.cash = round(state.business.cash + move);
+        outcome = "Moved " + money(move) + " of personal cash into the business.";
+      } else if (choiceIndex === 0) {
+        state.business.demand = round(Math.max(0.5, state.business.demand - 0.03));
+        outcome = choice + ". Costs or demand were cut.";
+      } else outcome = choice + ". The business held its current plan.";
     } else if (event.category === "economic") {
-      if (choiceIndex === 1 && state.debts[0] && state.checking > 100) {
-        state.checking = round(state.checking - 100);
-        state.debts[0].balance = round(Math.max(0, state.debts[0].balance - 100));
-      }
+      if (text.indexOf("refinance") >= 0) outcome = refinanceMortgage(state).message;
+      else if (text.indexOf("extra") >= 0 && state.debts[0]) {
+        const pay = Math.min(100, state.checking, state.debts[0].balance);
+        state.checking = round(state.checking - pay);
+        state.debts[0].balance = round(state.debts[0].balance - pay);
+        outcome = "Paid " + money(pay) + " extra on " + state.debts[0].name + ".";
+      } else if (text.indexOf("buy more") >= 0) outcome = invest(state, "index", Math.min(200, state.checking)).message;
+      else if (text.indexOf("sell") >= 0 && state.investments[0]) outcome = sellInvest(state, state.investments[0].kind).message;
+      else outcome = choice + ". You waited and let the economy move on its own.";
+    } else {
+      outcome = choice + ". The month continues from here.";
     }
+
     log(state, event.title + ": " + choice + ".");
+    note(state, outcome);
     state.pending = null;
-    return { ok: true, message: choice };
+    return { ok: true, message: outcome };
+  }
+
+  function payCard(state, amount) {
+    amount = round(amount);
+    if (!state.card || state.card.balance <= 0) return { ok: false, message: "There is no card balance." };
+    if (state.checking < amount || amount <= 0) return { ok: false, message: "Not enough checking." };
+    const pay = Math.min(amount, state.card.balance);
+    state.checking = round(state.checking - pay);
+    state.card.balance = round(state.card.balance - pay);
+    state.credit.onTime += 1;
+    explain(state, "credit");
+    return { ok: true, message: "Paid " + money(pay) + " on the card. Balance is now " + money(state.card.balance) + "." };
   }
 
   function advanceMonth(state) {
@@ -784,21 +1035,35 @@
     state.lifetime.taxes = round(state.lifetime.taxes + pay.tax);
 
     if (state.business) {
-      const revenue = round((1800 + state.business.employees * 1400) * state.business.demand * (1 + state.economy.growth));
-      const costs = round(700 + state.business.employees * 1600);
+      const revenue = round((state.business.baseRevenue || 1800) * state.business.demand * (1 + state.business.employees * 0.4) * (1 + state.economy.growth));
+      const payroll = state.business.employees * 1700;
+      const costs = round((state.business.premises || 0) + (state.business.insurance || 40) + payroll + 220);
       const profit = round(revenue - costs);
+      const tax = profit > 0 ? round(profit * 0.12) : 0;
       state.business.revenue = revenue;
-      state.business.profit = profit;
-      state.business.cash = round(state.business.cash + profit);
+      state.business.profit = round(profit - tax);
+      state.business.cash = round(state.business.cash + profit - tax);
+      if (state.business.loan > 0) {
+        const pay = Math.min(state.business.loanPayment || 0, state.business.loan);
+        state.business.cash = round(state.business.cash - pay);
+        state.business.loan = round(Math.max(0, state.business.loan - pay * 0.7));
+      }
       state.business.months += 1;
+      if (state.business.profit > 0) state.flags.businessProfitMonths = (state.flags.businessProfitMonths || 0) + 1;
       if (state.business.cash < -2000) {
         log(state, "The business failed and closed.");
+        if (state.business.loan > 0) state.debts.push({ id: "biz-fail", name: "Business loan balance", balance: state.business.loan, rate: 0.11, payment: 120, kind: "personal" });
         state.business = null;
-      } else if (profit > 0) {
-        const draw = Math.min(profit, 800);
+      } else if (state.business.profit > 0) {
+        const draw = Math.min(state.business.profit, 800);
         state.business.cash = round(state.business.cash - draw);
         state.checking = round(state.checking + draw);
       }
+    }
+    if (state.flags.retired && state.retirement > 0) {
+      const draw = round(Math.min(state.retirement, Math.max(400, state.retirement * 0.04 / 12)));
+      state.retirement = round(state.retirement - draw);
+      state.checking = round(state.checking + draw);
     }
 
     const costs = livingCosts(state);
@@ -823,8 +1088,16 @@
     payDebt(state);
     if (state.flags.lease) {
       if (state.checking >= state.flags.lease.payment) state.checking = round(state.checking - state.flags.lease.payment);
+      else {
+        state.stress = clamp(state.stress + 3, 0, 100);
+        note(state, "The lease payment was missed.");
+      }
       state.flags.lease.left -= 1;
-      if (state.flags.lease.left <= 0) state.flags.lease = null;
+      if (state.flags.lease.left <= 0) {
+        state.vehicles = state.vehicles.filter((v) => !v.leased);
+        note(state, "The lease ended. The car went back.");
+        state.flags.lease = null;
+      }
     }
 
     state.vehicles.forEach((car) => {
@@ -843,8 +1116,17 @@
       const load = state.studyHours + (state.job ? 8 : 0) - (state.stress > 70 ? 6 : 0);
       state.education.performance = clamp(state.education.performance + (load >= 16 ? 2 : -3) + (rng(state) - 0.5) * 4, 0, 100);
       state.education.left -= 1;
-      if (state.education.performance < 45) note(state, "Course performance is low. A failed term is possible.");
-      if (state.education.left <= 0) {
+      if (state.education.performance < 45) {
+        state.education.failedTerms = (state.education.failedTerms || 0) + 1;
+        state.education.left += 2;
+        note(state, "A course was failed. The program gained two months.");
+        log(state, "Failed a course in " + state.education.name + ".");
+      } else if (state.education.performance < 55) note(state, "Course performance is low. A failed term is possible.");
+      if (state.education.failedTerms >= 3) {
+        note(state, "The program ended after repeated failed courses.");
+        log(state, "Left " + state.education.name + " after failed courses.");
+        state.education = null;
+      } else if (state.education.left <= 0) {
         if (state.education.performance >= 55) {
           const kind = state.education.kind === "apprenticeship" ? "apprenticeship" : state.education.kind === "trade" || state.education.kind === "certificate" ? "trade" : "degree";
           state.credentials.push({ field: state.education.field, kind, name: state.education.name });
@@ -938,7 +1220,15 @@
     if (state.ownedHome) done.push("buy-home");
     if (state.ownedHome && !state.debts.some((d) => d.kind === "mortgage")) done.push("mortgage-free");
     if (state.job && /senior|principal|manager|director|lead/i.test(state.job.title)) done.push("promotion");
-    if (state.business) done.push("start-business");
+    if (state.business || state.flags.hadBusiness) done.push("start-business");
+    if ((state.flags.businessProfitMonths || 0) >= 12) done.push("business-profit");
+    if (state.flags.changedMajor || (state.credentials.length && state.education)) done.push("return-school");
+    if (state.flags.relocated) done.push("relocate");
+    if (state.job && state.flags.startIndustry && state.job.industry !== state.flags.startIndustry) done.push("change-industry");
+    if (state.flags.retired && state.flags.retireAge < 60) done.push("retire-60");
+    if (state.flags.traveled) done.push("travel");
+    if ((state.card && state.card.apr > 0.12 && state.card.balance > 0) || state.debts.some((d) => d.rate > 0.12 && d.balance > 0)) state.flags.hadHighInterest = true;
+    if (state.flags.hadHighInterest && !state.debts.some((d) => d.rate > 0.12 && d.balance > 0) && !(state.card && state.card.apr > 0.12 && state.card.balance > 0)) done.push("no-high-interest");
     if (state.relationships.married) done.push("marry");
     if (state.children) done.push("child");
     if (state.retirement >= 250000) done.push("retire-save");
@@ -995,8 +1285,228 @@
     return { ok: true, message: "This life has ended." };
   }
 
-  root.LifeEngine = {
-    finishLife,
+  function nextStep(state) {
+    if (state.ended) return { short: "Read the report", title: "This life has ended", detail: "Open the lifetime report. It uses only what this life recorded.", view: "Overview", action: "report" };
+    if (state.pending) return { short: "Decide the event", title: "A decision is waiting", detail: state.pending.title + ". The calendar stays paused until you choose. Each option changes money, time, or a relationship.", view: "Events", action: "event" };
+    if (state.interview) return { short: "Finish the interview", title: "The interview is open", detail: "Answer the current question. The employer scores the answers together with the labor market. One answer is not always the best one.", view: "Career", action: "interview" };
+    if (state.offer) return { short: "Decide the offer", title: "A job offer is open", detail: "You can negotiate, accept, or decline. Accepting changes this month's pay and hours. Declining keeps the search open.", view: "Career" };
+    if (state.card && state.card.balance > state.card.limit * 0.6) return { short: "Review the card", title: "The card balance is high", detail: "A card covers a shortfall now and charges interest later. Paying it down lowers the cost. Leaving it grows the balance.", view: "Finances" };
+    if (state.scenario === "founder" && !state.business && !state.job) {
+      return { short: "Open the business or find work", title: "The business idea is waiting", detail: "Business shows startup costs and categories. A job can pay the bills while you save. Opening now uses cash that also covers rent. Neither path is always better.", view: "Business" };
+    }
+    if (!state.job && !(state.education && state.education.enrolled)) {
+      return { short: "Choose work or school", title: "Choose a first path", detail: "You have no job and no program. Career lists jobs you can interview for. Education lists school and trade paths. A job pays sooner. School or a trade takes time and can open later jobs. Neither choice is always better.", view: "Career" };
+    }
+    if (state.education && state.education.enrolled && state.education.performance < 55) {
+      return { short: "Protect the program", title: "The program needs attention", detail: "Performance is low. More study can help. A job can pay costs and leave less study time. Withdrawing stops tuition and ends the credential path.", view: "Education" };
+    }
+    if (!state.job) return { short: "Find work or advance", title: "Income is not in place", detail: "Advance a month to continue school or training, or open Career and interview. Waiting is allowed. Costs still come due.", view: "Career" };
+    if (state.checking + state.savings < expenseTotal(state)) return { short: "Cover this month", title: "Cash is thin", detail: "Monthly costs are higher than cash on hand. Savings, fewer costs, or more income can cover the gap. A card is available and it is expensive.", view: "Finances" };
+    if (state.savings < 1000) return { short: "Set cash aside", title: "Savings are still small", detail: "Moving some checking into savings keeps cash for a repair or a missed paycheck. Saving less leaves more to spend now.", view: "Finances" };
+    if (state.age >= 65 && !state.flags.retired) return { short: "Review retirement", title: "Retirement is available", detail: "You can keep working or retire. Retirement stops wages. Withdrawals then have to last. The game does not force a retirement age.", view: "Investments" };
+    return { short: "Advance one month", title: "Live the next month", detail: "Income, costs, and time move together. Pause happens if a decision appears. Use the other screens when you want to change a job, home, loan, or savings plan.", view: "Overview", action: "advance" };
+  }
+
+  function lesson(kind, state) {
+    const lessons = {
+      job: {
+        title: "Taking a job",
+        before: "A job changes pay, hours, and the city of the work this month. Take-home pay is lower than the posted salary because tax comes out first.",
+        later: "Later the job can add experience, a raise, or a promotion. A higher salary can still be the weaker choice if the hours, commute, or fit are worse. You can decline and keep looking.",
+        confirm: "Start the interview",
+        after: "The interview answers and the labor market decide whether an offer appears. An offer can still be negotiated, accepted, or declined.",
+      },
+      accept: {
+        title: "Accepting an offer",
+        before: "Accepting starts the salary and the schedule. If the job is in another city, you still live where you are until you move.",
+        later: "Staying builds experience. Quitting stops the income. Another offer can still appear later.",
+        confirm: "Accept the offer",
+        after: "The job now sets monthly pay and hours. Experience grows while you stay. Quitting stops that income.",
+      },
+      school: {
+        title: "Choosing school",
+        before: "A degree program uses months and tuition. A grant lowers tuition and is not repaid. A student loan pays tuition now and becomes a monthly debt later.",
+        later: "Finishing can open jobs that ask for a degree. It does not guarantee an offer. Working while enrolled pays bills and can lower course performance.",
+        confirm: "Enroll",
+        after: "Tuition is now a monthly cost. The credential comes only if the program is finished with steady performance.",
+      },
+      trade: {
+        title: "Choosing a trade or apprenticeship",
+        before: "A trade program is usually shorter than a degree. An apprenticeship can pay a stipend while you train, on a different path from a four-year school.",
+        later: "Trade training can qualify you for skilled work sooner. Some later roles still ask for a degree or more experience. Leaving early stops the credential.",
+        confirm: "Start this path",
+        after: "Training time has started. A stipend or later trade work can follow. Leaving early stops the credential.",
+      },
+      rent: {
+        title: "Renting a home",
+        before: "Renting needs a deposit and moving costs now. After that, rent and utilities come due every month. The deposit is cash set aside, not a purchase.",
+        later: "Rent can rise at renewal. Moving again costs money. Renting keeps savings free for other uses and does not build ownership.",
+        confirm: "Apply to rent",
+        after: "The deposit and moving costs left cash now. Rent and utilities will come due every month. You do not own the home.",
+      },
+      buy: {
+        title: "Buying a home",
+        before: "Buying needs a down payment and closing costs now. The mortgage payment, taxes, insurance, and maintenance continue after the purchase.",
+        later: "A larger down payment lowers the loan and the interest. Buying is not always better than renting if the payment leaves too little cash. You can sell later, and selling has costs.",
+        confirm: "Buy this home",
+        after: "Cash went to the down payment and closing costs. The mortgage, taxes, insurance, and maintenance continue.",
+      },
+      finance: {
+        title: "Financing a car",
+        before: "Financing uses a down payment now and a monthly loan payment after that. The lender looks at credit. A lower score usually means a higher rate.",
+        later: "A longer or costlier loan raises the total interest. The car also loses value. Paying cash avoids the loan and uses savings that could cover a surprise.",
+        confirm: "Finance this car",
+        after: "A down payment left cash now. The loan payment and interest continue, and the car will lose value.",
+      },
+      lease: {
+        title: "Leasing a car",
+        before: "A lease usually costs less each month than buying. The first payment is due now. You do not own the car.",
+        later: "When the lease ends, or if you return it early, the payments stop and you have no vehicle to sell. Returning early can cost a fee.",
+        confirm: "Lease this car",
+        after: "The lease payment started. You can use the car. You cannot sell it, and returning it early can cost a fee.",
+      },
+      credit: {
+        title: "Using credit",
+        before: "A card or loan covers a cost when cash is short. Interest is added to the unpaid balance.",
+        later: "Paying on time helps credit. Carrying a high balance raises the cost and can make the next loan harder. Cash or savings avoids that interest.",
+        confirm: "Use credit",
+        after: "The balance changed. Unpaid credit keeps charging interest. Paying it down lowers that later cost.",
+      },
+      save: {
+        title: "Saving",
+        before: "Moving cash into savings or an emergency fund does not earn a wage. It keeps money available for a later bill.",
+        later: "Savings can cover a repair without a new high-interest balance. Cash left in checking is easier to spend this month.",
+        confirm: "Move the money",
+        after: "Checking fell and the saved account rose. That cash is still yours, and it is less ready to spend this month.",
+      },
+      invest: {
+        title: "Investing",
+        before: "Investing moves cash into a simulated price. The value can rise or fall. These prices are Simulated. They are not Live or Delayed quotes.",
+        later: "Money left invested has more time to change. Selling returns cash and ends that holding. No return is guaranteed. Keeping the cash avoids the price swings.",
+        confirm: "Invest",
+        after: "Cash became a simulated holding. The value can rise or fall. No return is guaranteed.",
+      },
+      business: {
+        title: "Starting a business",
+        before: "Opening a business uses startup cash for registration, equipment, and a small opening balance. The business then has its own cash, costs, and demand.",
+        later: "A profit can be drawn into personal cash. A slow stretch can drain the business. Closing returns what cash is left and ends the income. A job is steadier and usually pays less of the upside.",
+        confirm: "Open the business",
+        after: "Startup cash left your accounts. The business now has its own cash, costs, and demand. It can profit or fail.",
+      },
+      refinance: {
+        title: "Refinancing",
+        before: "Refinancing replaces the current mortgage rate and payment. Closing costs are due now.",
+        later: "A lower rate can reduce interest over the remaining years. Closing costs can erase that saving if the new rate is not much lower. Keeping the current loan avoids the fee.",
+        confirm: "Refinance",
+        after: "Closing costs were paid. The mortgage rate and monthly payment are now the new ones.",
+      },
+    };
+    return lessons[kind] || null;
+  }
+
+  function withdrawProgram(state) {
+    if (!state.education || !state.education.enrolled) return { ok: false, message: "You are not enrolled." };
+    log(state, "Withdrew from " + state.education.name + ".");
+    state.education = null;
+    return { ok: true, message: "You left the program. Tuition stops. No credential was awarded." };
+  }
+
+  function changeMajor(state, programId) {
+    if (!state.education || !state.education.enrolled) return { ok: false, message: "You are not enrolled." };
+    const program = C.programs.find((p) => p.id === programId);
+    if (!program) return { ok: false, message: "That program is not listed." };
+    if (program.id === state.education.programId) return { ok: false, message: "That is already the current program." };
+    const kept = Math.max(1, Math.round(state.education.left * 0.7));
+    state.education.programId = program.id;
+    state.education.name = program.name;
+    state.education.field = program.field;
+    state.education.kind = program.kind;
+    state.education.tuition = program.tuition;
+    state.education.stipend = program.stipend || 0;
+    state.education.left = Math.max(kept, Math.round(program.months * 0.5));
+    state.education.performance = clamp(state.education.performance - 4, 0, 100);
+    state.flags.changedMajor = true;
+    log(state, "Changed program to " + program.name + ".");
+    return { ok: true, message: "Program changed. Some earlier progress carried over, and the remaining time was reset." };
+  }
+
+  function applyScholarship(state) {
+    if (!state.education || !state.education.enrolled) return { ok: false, message: "You are not enrolled." };
+    if (state.education.scholarship) return { ok: false, message: "A scholarship is already applied." };
+    if (state.education.performance < 70) return { ok: false, message: "The scholarship asks for stronger current performance." };
+    state.education.tuition = round(state.education.tuition * 0.75);
+    state.education.scholarship = true;
+    explain(state, "grant");
+    log(state, "A scholarship reduced tuition.");
+    return { ok: true, message: "Scholarship applied. Tuition is now " + money(state.education.tuition) + " a month. It is not a loan." };
+  }
+
+  function refinanceMortgage(state) {
+    const mortgage = state.debts.find((d) => d.kind === "mortgage");
+    if (!mortgage || !state.ownedHome) return { ok: false, message: "There is no mortgage to refinance." };
+    const score = creditScore(state);
+    if (score < 640) return { ok: false, message: "The lender declined the refinance because of credit." };
+    const closing = round(Math.max(1500, mortgage.balance * 0.02));
+    if (state.checking + state.savings < closing) return { ok: false, message: "Refinance needs " + money(closing) + " for closing costs." };
+    const newRate = roundRate(state.economy.rates + (score >= 740 ? 0 : 0.008));
+    if (newRate > mortgage.rate - 0.002) return { ok: false, message: "The new rate is not low enough to cover the closing costs." };
+    let need = closing;
+    const fromCheck = Math.min(state.checking, need);
+    state.checking = round(state.checking - fromCheck);
+    need -= fromCheck;
+    state.savings = round(state.savings - need);
+    const years = mortgage.years || 30;
+    mortgage.rate = newRate;
+    mortgage.payment = mortgagePayment(mortgage.balance, newRate, years);
+    if (state.housing) state.housing.mortgage = mortgage.payment;
+    state.credit.inquiries += 1;
+    explain(state, "refi");
+    log(state, "Refinanced the mortgage at " + Math.round(newRate * 1000) / 10 + "%.");
+    return { ok: true, message: "Mortgage refinanced. New payment " + money(mortgage.payment) + ". Closing costs " + money(closing) + "." };
+  }
+
+  function roundRate(n) { return Math.round(n * 10000) / 10000; }
+
+  function returnLease(state) {
+    const lease = state.flags.lease;
+    if (!lease) return { ok: false, message: "There is no lease to return." };
+    const fee = lease.left > 0 ? round(lease.payment * Math.min(3, lease.left)) : 0;
+    if (fee && state.checking + state.savings < fee) return { ok: false, message: "Returning the lease early costs " + money(fee) + "." };
+    if (fee) {
+      const fromCheck = Math.min(state.checking, fee);
+      state.checking = round(state.checking - fromCheck);
+      state.savings = round(state.savings - (fee - fromCheck));
+    }
+    state.vehicles = state.vehicles.filter((v) => !v.leased);
+    state.flags.lease = null;
+    log(state, "Returned the leased " + lease.name + (fee ? " and paid " + money(fee) : "") + ".");
+    return { ok: true, message: fee ? "Lease returned. Early fee " + money(fee) + "." : "Lease returned." };
+  }
+
+  function retire(state) {
+    if (state.flags.retired) return { ok: false, message: "You are already retired." };
+    if (state.job) {
+      log(state, "Retired from " + state.job.title + ".");
+      state.job = null;
+    }
+    state.flags.retired = true;
+    state.flags.retireAge = state.age;
+    explain(state, "retire");
+    return { ok: true, message: "You retired. Wages stop. A monthly withdrawal can come from retirement savings." };
+  }
+
+  function withdrawRetirement(state, amount) {
+    amount = round(amount);
+    if (state.retirement < amount || amount <= 0) return { ok: false, message: "Not enough retirement savings." };
+    const penalty = state.age < 59 ? round(amount * 0.1) : 0;
+    state.retirement = round(state.retirement - amount);
+    state.checking = round(state.checking + amount - penalty);
+    return { ok: true, message: "Withdrew " + money(amount - penalty) + (penalty ? " after an early penalty of " + money(penalty) : "") + "." };
+  }
+
+    root.LifeEngine = {
+    finishLife, nextStep, lesson, withdrawProgram, changeMajor, applyScholarship,
+    refinanceMortgage, returnLease, retire, withdrawRetirement, payCard,
     MONTHS, money, round, createLife, advance, advanceMonth, resolveEvent,
     applyProgram, startInterview, answerInterview, negotiate, acceptOffer, quitJob,
     buyVehicle, sellVehicle, rentHome, buyHome, sellHome, extraMortgage, transfer,

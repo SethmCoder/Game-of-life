@@ -19,24 +19,51 @@
 
   function drawChart(canvas, series, color) {
     const ctx = canvas.getContext("2d");
-    const w = canvas.width = canvas.clientWidth || 480;
-    const h = canvas.height = 160;
+    const parentWidth = canvas.parentElement ? canvas.parentElement.clientWidth : 0;
+    const w = canvas.width = Math.max(320, canvas.clientWidth || parentWidth || 480);
+    const h = canvas.height = 180;
     ctx.clearRect(0, 0, w, h);
-    if (!series.length) return;
-    if (series.length === 1) series = [series[0], series[0]];
+    ctx.fillStyle = "#fffdf8";
+    ctx.fillRect(0, 0, w, h);
+    if (!series.length) {
+      ctx.fillStyle = "#5c6b73";
+      ctx.font = "14px Palatino, serif";
+      ctx.fillText("No months recorded yet.", 16, 28);
+      return { min: 0, max: 0, points: 0 };
+    }
     const min = Math.min.apply(null, series);
     const max = Math.max.apply(null, series);
     const span = Math.max(1, max - min);
+    ctx.strokeStyle = "#e4dccb";
+    ctx.beginPath();
+    ctx.moveTo(12, h - 28);
+    ctx.lineTo(w - 12, h - 28);
+    ctx.stroke();
     ctx.strokeStyle = color || "#1f5c6b";
     ctx.lineWidth = 2;
     ctx.beginPath();
     series.forEach((value, i) => {
-      const x = series.length === 1 ? 8 : 8 + (i / (series.length - 1)) * (w - 16);
-      const y = h - 12 - ((value - min) / span) * (h - 24);
+      const x = series.length === 1 ? w / 2 : 16 + (i / (series.length - 1)) * (w - 32);
+      const y = series.length === 1 ? h / 2 : h - 36 - ((value - min) / span) * (h - 56);
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
     ctx.stroke();
+    const last = series[series.length - 1];
+    const lastX = series.length === 1 ? w / 2 : w - 16;
+    const lastY = series.length === 1 ? h / 2 : h - 36 - ((last - min) / span) * (h - 56);
+    ctx.fillStyle = color || "#1f5c6b";
+    ctx.beginPath();
+    ctx.arc(lastX, lastY, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#1c2830";
+    ctx.font = "13px Palatino, serif";
+    ctx.fillText("Now " + Math.round(last).toLocaleString("en-US"), Math.max(16, lastX - 70), Math.max(18, lastY - 10));
+    ctx.fillStyle = "#1c2830";
+    ctx.font = "13px Palatino, serif";
+    ctx.fillText("Low " + Math.round(min).toLocaleString("en-US"), 16, h - 10);
+    ctx.fillText("High " + Math.round(max).toLocaleString("en-US"), w - 120, h - 10);
+    return { min, max, points: series.length, change: series[series.length - 1] - series[0] };
   }
 
   function listing(title, meta, actions) {

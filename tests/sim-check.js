@@ -110,6 +110,69 @@ assert(saved.name === "Sam" && saved.version === 1, "save state is plain data");
 const tax = E.takeHome(life, 4000);
 assert(tax.net < tax.gross && tax.tax > 0, "take-home pay is below gross pay");
 
+const titles = {};
+C.events.forEach((event) => { titles[event.id] = true; });
+assert(Object.keys(titles).length === C.events.length, "life events have unique ids");
+assert(C.events.every((event) => event.title.indexOf("·") < 0), "event titles are not numbered copies");
+
+const early = E.createLife({ name: "Sam", scenario: "career", location: "seattle", age: 18 });
+early.pending = null;
+E.advanceMonth(early);
+assert(early.achievements.indexOf("finish-school") < 0, "starting a certificate does not finish a program");
+assert(early.achievements.indexOf("debt-free-card") < 0, "having no card does not pay off a card");
+assert(early.achievements.indexOf("no-high-interest") < 0, "a low-rate loan does not clear high-interest debt");
+assert(E.nextStep(early).title.length > 0, "the next step is named");
+
+const fresh = E.createLife({ name: "Ada", scenario: "independent", location: "seattle" });
+assert(E.nextStep(fresh).view === "Career", "a new independent life is pointed toward work or school");
+const interviewJob = C.jobs.find((job) => job.education === "none" && job.experience === 0 && E.qualified(fresh, job).ok);
+E.startInterview(fresh, interviewJob.id);
+assert(fresh.interview.questions.length === 4, "an interview asks four questions");
+assert(fresh.interview.questions.some((q) => q.q.indexOf("disagreed") >= 0), "an interview asks about a disagreement");
+
+const learner = E.createLife({ name: "Remy", scenario: "college", location: "seattle" });
+assert(E.withdrawProgram(learner).ok && !learner.education, "a student can withdraw");
+E.applyProgram(learner, C.programs[0].id, "cash");
+const other = C.programs.find((program) => program.id !== learner.education.programId);
+assert(E.changeMajor(learner, other.id).ok, "a student can change program");
+learner.education.performance = 80;
+assert(E.applyScholarship(learner).ok && learner.education.scholarship, "a scholarship can reduce tuition");
+
+const driver = E.createLife({ name: "Lee", scenario: "career", location: "seattle" });
+driver.checking = 8000;
+const leaseCar = C.vehicles.find((vehicle) => vehicle.price < 6000);
+assert(E.buyVehicle(driver, leaseCar.id, "lease").ok && driver.flags.lease, "a car can be leased");
+assert(E.returnLease(driver).ok && !driver.flags.lease, "a lease can be returned");
+
+const owner = E.createLife({ name: "Mo", scenario: "career", location: "seattle" });
+owner.checking = 80000;
+owner.savings = 40000;
+owner.credit.onTime = 40;
+const sale = C.housing.find((home) => home.price && home.location === "seattle");
+assert(E.buyHome(owner, sale.id).ok, "a home can be bought");
+const oldRate = owner.debts.find((debt) => debt.kind === "mortgage").rate;
+owner.economy.rates = Math.max(0.02, oldRate - 0.02);
+const refi = E.refinanceMortgage(owner);
+assert(refi.ok && owner.debts.find((debt) => debt.kind === "mortgage").rate < oldRate, "a mortgage can be refinanced when the rate falls");
+
+const shop = E.createLife({ name: "Nia", scenario: "founder", location: "tacoma" });
+shop.checking = 9000;
+assert(E.startBusiness(shop, "retail").ok && shop.business.premises > 0, "a retail business opens with premises");
+assert(E.businessAction(shop, "loan").ok && shop.business.loan > 0, "a business can take a loan");
+
+const longLife = E.createLife({ name: "Pat", scenario: "career", location: "spokane" });
+let guardLife = 0;
+while (!longLife.ended && longLife.age < 70 && guardLife < 800) {
+  if (longLife.pending) E.resolveEvent(longLife, 0);
+  else E.advanceMonth(longLife);
+  guardLife += 1;
+}
+assert(longLife.age >= 65, "a life can reach retirement age");
+if (!longLife.flags.retired) E.retire(longLife);
+assert(longLife.flags.retired, "retirement can be chosen");
+E.finishLife(longLife);
+assert(longLife.report && longLife.report.earnings > 0, "the lifetime report records earnings");
+
 if (failed) {
   console.error(failed + " checks failed");
   process.exit(1);

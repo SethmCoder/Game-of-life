@@ -7,6 +7,7 @@
 
   let state = null;
   let view = "Overview";
+  let notice = "";
   let filters = { industry: "", location: "", remote: false, q: "" };
 
   const titleScreen = document.getElementById("title-screen");
@@ -66,7 +67,8 @@
     const interests = document.getElementById("interest-list");
     interests.innerHTML = "";
     C.INTERESTS.forEach((interest) => {
-      const label = UI.el("<label class='check'><input type='checkbox' value='" + interest + "'" + (interest === "building" ? " checked" : "") + " /><span>" + interest + "</span></label>");
+      const shown = interest.charAt(0).toUpperCase() + interest.slice(1);
+      const label = UI.el("<label class='check'><input type='checkbox' value='" + interest + "'" + (interest === "building" ? " checked" : "") + " /><span>" + shown + "</span></label>");
       interests.appendChild(label);
     });
   }
@@ -74,6 +76,7 @@
   function start(saved) {
     state = saved;
     state.slot = state.slot || 1;
+    notice = "";
     titleScreen.hidden = true;
     createScreen.hidden = true;
     gameScreen.hidden = false;
@@ -102,7 +105,54 @@
     viewEl.innerHTML = "";
     const draw = views[view] || views.Overview;
     draw();
+    drawNext();
     save();
+    requestAnimationFrame(() => {
+      const chart = document.getElementById("chart-worth");
+      if (chart) UI.drawChart(chart, state.history.netWorth);
+    });
+  }
+
+  function drawNext() {
+    const step = E.nextStep(state);
+    const btn = document.getElementById("next-step");
+    btn.textContent = step.short;
+    btn.onclick = () => followNext(step);
+    const existing = viewEl.querySelector(".next-card");
+    if (existing) existing.remove();
+    const card = UI.el("<div class='next-card'><p class='eyebrow'>Next</p><h2></h2><p class='next-detail'></p></div>");
+    card.querySelector("h2").textContent = step.title;
+    card.querySelector(".next-detail").textContent = step.detail;
+    if (notice) {
+      const line = UI.el("<p class='notice'></p>");
+      line.textContent = notice;
+      card.appendChild(line);
+    }
+    card.appendChild(UI.button(step.short, () => followNext(step)));
+    viewEl.insertBefore(card, viewEl.firstChild);
+  }
+
+  function followNext(step) {
+    if (step.action === "advance") {
+      advance(1);
+      return;
+    }
+    if (step.action === "event") {
+      showEvent();
+      return;
+    }
+    if (step.action === "interview") {
+      showInterview();
+      return;
+    }
+    if (step.action === "report") {
+      showReport();
+      return;
+    }
+    if (step.view) {
+      view = step.view;
+      render();
+    }
   }
 
   function stat(label, value) {
@@ -123,7 +173,12 @@
     stats.appendChild(stat("Quality of life", String(E.happiness(state))));
     viewEl.appendChild(stats);
     const grid = UI.el("<div class='grid-2'></div>");
-    const left = UI.el("<div class='stack'><h2>Net worth</h2><canvas id='chart-worth'></canvas><h2>Recent</h2></div>");
+    const worth = state.history.netWorth;
+    const change = worth.length > 1 ? worth[worth.length - 1] - worth[0] : 0;
+    const chartNote = worth.length < 2
+      ? "One month is recorded: " + E.money(worth[0] || 0) + ". Advance time and the line will show whether net worth rose or fell."
+      : "From " + E.money(worth[0]) + " to " + E.money(worth[worth.length - 1]) + " across " + (worth.length - 1) + (worth.length === 2 ? " month" : " months") + ". Change " + E.money(change) + ".";
+    const left = UI.el("<div class='stack'><h2>Net worth</h2><canvas id='chart-worth'></canvas><p class='chart-note'>" + chartNote + "</p><h2>Recent</h2></div>");
     state.recent.forEach((line) => left.appendChild(UI.el("<p class='muted'>" + line + "</p>")));
     if (!state.recent.length) left.appendChild(UI.el("<p class='muted'>No recent events yet. Advance a month to live the next stretch.</p>"));
     const right = UI.el("<div class='stack'><h2>This month</h2></div>");
@@ -147,7 +202,10 @@
       viewEl.appendChild(UI.button("Ask for more salary", () => apply(E.negotiate(state, "salary"))));
       viewEl.appendChild(UI.button("Ask for more vacation", () => apply(E.negotiate(state, "vacation")), true));
       viewEl.appendChild(UI.button("Ask for remote work", () => apply(E.negotiate(state, "remote")), true));
-      viewEl.appendChild(UI.button("Accept offer", () => apply(E.acceptOffer(state))));
+      viewEl.appendChild(UI.button("Ask for a signing bonus", () => apply(E.negotiate(state, "bonus")), true));
+      viewEl.appendChild(UI.button("Ask for benefits", () => apply(E.negotiate(state, "benefits")), true));
+      viewEl.appendChild(UI.button("Ask for fewer hours", () => apply(E.negotiate(state, "hours")), true));
+      viewEl.appendChild(UI.button("Accept offer", () => decide(E.lesson("accept"), () => E.acceptOffer(state))));
       viewEl.appendChild(UI.button("Decline offer", () => { state.offer = null; apply({ ok: true, message: "You declined the offer." }); }, true));
     }
     const filtersEl = UI.el("<div class='filters'></div>");
@@ -174,7 +232,7 @@
     jobs.forEach((job) => {
       const q = E.qualified(state, job);
       const card = UI.listing(job.title + " · " + job.employer, E.money(job.salaryMin) + "–" + E.money(job.salaryMax), [
-        UI.button(q.ok ? "Interview" : "Not qualified", () => apply(E.startInterview(state, job.id)), !q.ok),
+        UI.button(q.ok ? "Interview" : "Not qualified", () => decide(E.lesson("job"), () => E.startInterview(state, job.id)), !q.ok),
       ]);
       card.querySelector("p").textContent = job.industry + " · " + job.location + (job.remote ? " · remote" : "") + " · needs " + job.education + " · " + job.experience + " years · " + job.stability + (q.ok ? "" : " · " + q.reason);
       viewEl.appendChild(card);
@@ -186,13 +244,19 @@
     if (state.education && state.education.enrolled) {
       viewEl.appendChild(UI.el("<p>Enrolled in " + state.education.name + ". " + state.education.left + " months left. Performance " + Math.round(state.education.performance) + ". Tuition " + E.money(state.education.tuition) + ".</p>"));
       viewEl.appendChild(UI.button("Study more this month", () => { state.studyHours = 20; apply({ ok: true, message: "Study time increased. Performance depends on time and stress." }); }));
+      viewEl.appendChild(UI.button("Apply for a scholarship", () => apply(E.applyScholarship(state)), true));
+      viewEl.appendChild(UI.button("Withdraw", () => apply(E.withdrawProgram(state)), true));
     }
     viewEl.appendChild(UI.el("<p class='muted'>Credentials: " + (state.credentials.map((c) => c.name).join(", ") || "none yet") + "</p>"));
     C.programs.forEach((program) => {
-      const card = UI.listing(program.name, program.kind + " · " + program.months + " months", [
-        UI.button("Enroll", () => apply(E.applyProgram(state, program.id, "cash"))),
-        UI.button("Enroll with loan", () => apply(E.applyProgram(state, program.id, "loan")), true),
-        UI.button("Enroll with grant", () => apply(E.applyProgram(state, program.id, "grant")), true),
+      const trade = program.kind === "trade" || program.kind === "apprenticeship" || program.kind === "certificate" || program.kind === "technical";
+      const enrolled = state.education && state.education.enrolled;
+      const card = UI.listing(program.name, program.kind + " · " + program.months + " months", enrolled ? [
+        UI.button("Change to this program", () => apply(E.changeMajor(state, program.id)), true),
+      ] : [
+        UI.button("Enroll", () => decide(E.lesson(trade ? "trade" : "school"), () => E.applyProgram(state, program.id, "cash"))),
+        UI.button("Enroll with loan", () => decide(E.lesson(trade ? "trade" : "school"), () => E.applyProgram(state, program.id, "loan")), true),
+        UI.button("Enroll with grant", () => decide(E.lesson(trade ? "trade" : "school"), () => E.applyProgram(state, program.id, "grant")), true),
       ]);
       card.querySelector("p").textContent = "Tuition " + E.money(program.tuition) + " a month" + (program.stipend ? " · stipend " + E.money(program.stipend) : "") + (program.admitGpa ? " · admission asks for a stronger record" : "");
       viewEl.appendChild(card);
@@ -201,15 +265,17 @@
 
   views.Housing = function () {
     viewEl.appendChild(UI.el("<h2>Housing</h2>"));
+    viewEl.appendChild(UI.el("<p class='muted'>Renting keeps cash free and does not build ownership. Buying uses a down payment and adds a mortgage, taxes, and maintenance. Either can be the better fit.</p>"));
     if (state.housing) viewEl.appendChild(UI.el("<p>Living in " + state.housing.neighborhood + " · " + (state.housing.rent ? "rent " + E.money(state.housing.rent) : "owned, mortgage " + E.money(state.housing.mortgage || 0)) + "</p>"));
     if (state.ownedHome) {
       viewEl.appendChild(UI.button("Pay $500 extra principal", () => apply(E.extraMortgage(state, 500))));
+      viewEl.appendChild(UI.button("Refinance", () => decide(E.lesson("refinance"), () => E.refinanceMortgage(state)), true));
       viewEl.appendChild(UI.button("Sell home", () => apply(E.sellHome(state)), true));
     }
     C.housing.filter((h) => h.location === state.location || !filters.location).slice(0, 20).forEach((home) => {
       const actions = [];
-      if (home.rent) actions.push(UI.button("Apply to rent", () => apply(E.rentHome(state, home.id))));
-      if (home.price) actions.push(UI.button("Buy", () => apply(E.buyHome(state, home.id)), true));
+      if (home.rent) actions.push(UI.button("Apply to rent", () => decide(E.lesson("rent"), () => E.rentHome(state, home.id))));
+      if (home.price) actions.push(UI.button("Buy", () => decide(E.lesson("buy"), () => E.buyHome(state, home.id)), true));
       const card = UI.listing(home.kind + " in " + home.neighborhood, home.rent ? "Rent " + E.money(home.rent) : "Price " + E.money(Math.round(home.price * state.economy.housing)), actions);
       card.querySelector("p").textContent = home.beds + " bed · " + home.baths + " bath · " + home.sqft + " sq ft · commute " + home.commute + " min · utilities " + E.money(home.utilities);
       viewEl.appendChild(card);
@@ -218,16 +284,20 @@
 
   views.Vehicles = function () {
     viewEl.appendChild(UI.el("<h2>Vehicles</h2>"));
+    if (state.flags.lease) {
+      viewEl.appendChild(UI.el("<p>Leased " + state.flags.lease.name + " · " + E.money(state.flags.lease.payment) + " a month · " + state.flags.lease.left + " months left. A lease does not build ownership.</p>"));
+      viewEl.appendChild(UI.button("Return the lease", () => apply(E.returnLease(state)), true));
+    }
     state.vehicles.forEach((car) => {
-      const card = UI.listing(car.name, "Value " + E.money(car.value), [UI.button("Sell", () => apply(E.sellVehicle(state, car.id)))]);
+      const card = UI.listing(car.name, car.leased ? "Leased" : "Value " + E.money(car.value), car.leased ? [] : [UI.button("Sell", () => apply(E.sellVehicle(state, car.id)))]);
       card.querySelector("p").textContent = "Condition " + Math.round(car.condition) + " · " + car.mileage + " miles · insurance " + E.money(car.insurance);
       viewEl.appendChild(card);
     });
-    C.vehicles.slice(0, 18).forEach((car) => {
+    C.vehicles.filter((car) => !state.vehicles.some((owned) => owned.id === car.id)).slice(0, 18).forEach((car) => {
       const card = UI.listing(car.year + " " + car.make + " " + car.model, E.money(car.price), [
         UI.button("Cash", () => apply(E.buyVehicle(state, car.id, "cash"))),
-        UI.button("Finance", () => apply(E.buyVehicle(state, car.id, "finance")), true),
-        UI.button("Lease", () => apply(E.buyVehicle(state, car.id, "lease")), true),
+        UI.button("Finance", () => decide(E.lesson("finance"), () => E.buyVehicle(state, car.id, "finance")), true),
+        UI.button("Lease", () => decide(E.lesson("lease"), () => E.buyVehicle(state, car.id, "lease")), true),
       ]);
       card.querySelector("p").textContent = car.category + " · " + car.mileage + " miles · condition " + car.condition + " · " + car.history + " · " + car.mpg + (car.powertrain === "electric" ? " mpge" : " mpg");
       viewEl.appendChild(card);
@@ -240,10 +310,13 @@
     const sample = E.takeHome(state, state.job ? state.job.salary : 3000);
     viewEl.appendChild(UI.el("<p>On " + E.money(sample.gross) + " gross, estimated tax is " + E.money(sample.tax) + " and take-home is " + E.money(sample.net) + ".</p>"));
     viewEl.appendChild(UI.el("<p>Checking " + E.money(state.checking) + " · Savings " + E.money(state.savings) + " · Emergency " + E.money(state.emergency) + " · Credit score " + E.creditScore(state) + "</p>"));
-    viewEl.appendChild(UI.button("Move $200 to savings", () => apply(E.transfer(state, "checking", "savings", 200))));
-    viewEl.appendChild(UI.button("Move $200 to emergency fund", () => apply(E.transfer(state, "checking", "emergency", 200)), true));
+    viewEl.appendChild(UI.button("Move $200 to savings", () => decide(E.lesson("save"), () => E.transfer(state, "checking", "savings", 200))));
+    viewEl.appendChild(UI.button("Move $200 to emergency fund", () => decide(E.lesson("save"), () => E.transfer(state, "checking", "emergency", 200)), true));
     state.debts.forEach((debt) => viewEl.appendChild(UI.el("<p>" + debt.name + ": " + E.money(debt.balance) + " at " + Math.round(debt.rate * 1000) / 10 + "% · payment " + E.money(debt.payment) + "</p>")));
-    if (state.card) viewEl.appendChild(UI.el("<p>Card balance " + E.money(state.card.balance) + " of " + E.money(state.card.limit) + "</p>"));
+    if (state.card) {
+      viewEl.appendChild(UI.el("<p>Card balance " + E.money(state.card.balance) + " of " + E.money(state.card.limit) + ". Interest is " + Math.round(state.card.apr * 100) + "% a year.</p>"));
+      viewEl.appendChild(UI.button("Pay $100 on the card", () => decide(E.lesson("credit"), () => E.payCard(state, 100))));
+    }
     const canvas = UI.el("<canvas id='chart-cash'></canvas>");
     viewEl.appendChild(UI.el("<h3>Income and expenses</h3>"));
     viewEl.appendChild(canvas);
@@ -254,10 +327,12 @@
     viewEl.appendChild(UI.el("<h2>Investments</h2>"));
     viewEl.appendChild(UI.el("<p>Prices are Simulated from the in-game market. They are not Live or Delayed quotes, and no outside price is invented as a real quote.</p>"));
     viewEl.appendChild(UI.el("<p>Index " + state.market.index + " · Bonds " + state.market.bond + " · Retirement " + E.money(state.retirement) + "</p>"));
-    viewEl.appendChild(UI.button("Buy $500 index fund", () => apply(E.invest(state, "index", 500))));
-    viewEl.appendChild(UI.button("Buy $500 bonds", () => apply(E.invest(state, "bond", 500)), true));
-    viewEl.appendChild(UI.button("Buy $500 stock basket", () => apply(E.invest(state, "stock", 500)), true));
+    viewEl.appendChild(UI.button("Buy $500 index fund", () => decide(E.lesson("invest"), () => E.invest(state, "index", 500))));
+    viewEl.appendChild(UI.button("Buy $500 bonds", () => decide(E.lesson("invest"), () => E.invest(state, "bond", 500)), true));
+    viewEl.appendChild(UI.button("Buy $500 stock basket", () => decide(E.lesson("invest"), () => E.invest(state, "stock", 500)), true));
     viewEl.appendChild(UI.button("Contribute $200 to retirement", () => apply(E.contributeRetirement(state, 200))));
+    viewEl.appendChild(UI.button("Withdraw $400 from retirement", () => apply(E.withdrawRetirement(state, 400)), true));
+    if (!state.flags.retired) viewEl.appendChild(UI.button("Retire", () => apply(E.retire(state)), true));
     state.investments.forEach((h) => {
       viewEl.appendChild(UI.listing(h.kind, E.money(h.value), [UI.button("Sell", () => apply(E.sellInvest(state, h.kind)))]));
     });
@@ -271,14 +346,17 @@
   views.Business = function () {
     viewEl.appendChild(UI.el("<h2>Business</h2>"));
     if (!state.business) {
-      viewEl.appendChild(UI.el("<p>Startup costs are $3,500, covering registration, basic equipment, and opening cash.</p>"));
-      ["consulting", "retail", "construction", "technology", "hospitality"].forEach((cat) => {
-        viewEl.appendChild(UI.button("Start " + cat, () => apply(E.startBusiness(state, cat))));
+      viewEl.appendChild(UI.el("<p>Startup cost depends on the category. It covers registration, equipment, and a small opening balance. A business can profit, stall, or fail.</p>"));
+      ["consulting", "technology", "retail", "construction", "manufacturing", "transportation", "hospitality", "professional services"].forEach((cat) => {
+        viewEl.appendChild(UI.button("Start " + cat, () => decide(E.lesson("business"), () => E.startBusiness(state, cat))));
       });
     } else {
-      viewEl.appendChild(UI.el("<p>" + state.business.category + " · cash " + E.money(state.business.cash) + " · employees " + state.business.employees + " · last profit " + E.money(state.business.profit) + "</p>"));
+      viewEl.appendChild(UI.el("<p>" + state.business.category + " · cash " + E.money(state.business.cash) + " · equipment " + E.money(state.business.equipment) + " · premises " + E.money(state.business.premises || 0) + " · employees " + state.business.employees + " · last profit " + E.money(state.business.profit) + (state.business.loan ? " · loan " + E.money(state.business.loan) : "") + "</p>"));
       viewEl.appendChild(UI.button("Hire", () => apply(E.businessAction(state, "hire"))));
       viewEl.appendChild(UI.button("Market", () => apply(E.businessAction(state, "market")), true));
+      viewEl.appendChild(UI.button("Buy equipment", () => apply(E.businessAction(state, "equipment")), true));
+      viewEl.appendChild(UI.button("Expand premises", () => apply(E.businessAction(state, "expand")), true));
+      viewEl.appendChild(UI.button("Take a business loan", () => decide(E.lesson("credit"), () => E.businessAction(state, "loan")), true));
       viewEl.appendChild(UI.button("Close business", () => apply(E.businessAction(state, "close")), true));
     }
   };
@@ -329,11 +407,66 @@
 
   function apply(result) {
     if (!result) return;
-    if (result.message) state.recent.unshift(result.message);
+    const quiet = result.message === "Next question." || result.message === "Interview started.";
+    if (result.message && !quiet) notice = result.message;
+    if (result.message && !quiet) {
+      state.recent.unshift(result.message);
+      state.recent = state.recent.slice(0, 8);
+    }
     render();
     if (state.interview) showInterview();
-    if (state.pending) showEvent();
-    if (state.ended) showReport();
+    else if (state.lesson && state.lesson.after) showLesson(state.lesson, true);
+    else if (state.pending) showEvent();
+    else if (state.ended) showReport();
+  }
+
+  function showLesson(lesson, after) {
+    if (!lesson) return;
+    modal.hidden = false;
+    document.getElementById("modal-title").textContent = after ? "What that choice changed" : lesson.title;
+    const body = document.getElementById("modal-body");
+    body.innerHTML = "";
+    const card = UI.el("<div class='lesson-card'></div>");
+    card.appendChild(UI.el("<p>" + (after ? lesson.after : lesson.before) + "</p>"));
+    if (!after && lesson.later) card.appendChild(UI.el("<p class='muted'>" + lesson.later + "</p>"));
+    body.appendChild(card);
+    if (after) {
+      state.lesson = null;
+      body.appendChild(UI.button("Continue", () => {
+        modal.hidden = true;
+        render();
+        if (state.pending) showEvent();
+        else if (state.ended) showReport();
+      }));
+    }
+  }
+
+  function decide(lesson, run) {
+    const key = lesson && lesson.title;
+    state.flags.taught = state.flags.taught || {};
+    if (key && state.flags.taught[key]) {
+      apply(run());
+      return;
+    }
+    modal.hidden = false;
+    document.getElementById("modal-title").textContent = lesson.title;
+    const body = document.getElementById("modal-body");
+    body.innerHTML = "";
+    const card = UI.el("<div class='lesson-card'></div>");
+    card.appendChild(UI.el("<p>" + lesson.before + "</p>"));
+    if (lesson.later) card.appendChild(UI.el("<p class='muted'>" + lesson.later + "</p>"));
+    body.appendChild(card);
+    body.appendChild(UI.button(lesson.confirm || "Continue", () => {
+      modal.hidden = true;
+      const result = run();
+      if (result && result.ok && lesson.after) {
+        state.flags.taught[key] = true;
+        const quietResult = result.message === "Interview started." || result.message === "Next question.";
+        state.lesson = { title: lesson.title, after: lesson.after + (!quietResult && result.message ? " " + result.message : "") };
+      }
+      apply(result);
+    }));
+    body.appendChild(UI.button("Not now", () => { modal.hidden = true; }, true));
   }
 
   function showInterview() {

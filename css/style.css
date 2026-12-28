@@ -29,11 +29,21 @@ h1, h2, h3 { margin: 0 0 0.5rem; font-weight: 600; }
 .scenario.active { border-color: var(--sea); box-shadow: inset 0 0 0 1px var(--sea); }
 .interest-list, .row, .filters { display: flex; flex-wrap: wrap; gap: 0.45rem; }
 label { display: grid; gap: 0.25rem; margin: 0.6rem 0; }
-label.check { display: flex; align-items: center; gap: 0.35rem; margin: 0; }
+.interest-list { display: grid; grid-template-columns: repeat(2, minmax(140px, 1fr)); gap: 0.45rem; }
+label.check { display: flex; align-items: center; gap: 0.45rem; margin: 0; padding: 0.35rem 0.5rem; border: 1px solid var(--line); border-radius: 10px; background: white; }
+label.check input { width: auto; margin: 0; }
+.chart-note { margin: 0.35rem 0 0; color: var(--muted); font-size: 0.92rem; }
+.stack { display: grid; gap: 0.55rem; align-content: start; }
 input, select { padding: 0.45rem 0.6rem; border-radius: 10px; border: 1px solid var(--line); background: white; }
 .topbar { display: flex; justify-content: space-between; gap: 1rem; align-items: center; padding: 0.8rem 1rem; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; }
 .topbar span { display: block; color: var(--muted); font-size: 0.92rem; }
 .time-controls { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+#next-step { background: var(--accent); }
+.next-card, .lesson-card { background: #fff7ee; border: 1px solid #e4c7b4; border-radius: 16px; padding: 0.9rem 1rem; }
+.next-card h2, .lesson-card h2 { margin-bottom: 0.25rem; }
+.lesson-card p { margin: 0.35rem 0; line-height: 1.45; }
+.next-detail, .notice { margin: 0.35rem 0; line-height: 1.45; }
+.notice { color: var(--sea-dark); }
 .shell { display: grid; grid-template-columns: 190px 1fr; min-height: calc(100vh - 64px); }
 .nav { padding: 0.8rem; display: grid; align-content: start; gap: 0.3rem; border-right: 1px solid var(--line); background: #efe8da; }
 .nav button { background: transparent; color: var(--ink); text-align: left; border-radius: 10px; }
@@ -44,7 +54,8 @@ input, select { padding: 0.45rem 0.6rem; border-radius: 10px; border: 1px solid 
 .grid-2 { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 0.8rem; }
 .listing { display: grid; gap: 0.3rem; }
 .listing header { display: flex; justify-content: space-between; gap: 0.6rem; }
-canvas { width: 100%; height: 160px; background: white; border: 1px solid var(--line); border-radius: 14px; }
+canvas { width: 100%; height: 180px; background: white; border: 1px solid var(--line); border-radius: 14px; }
+.portrait { width: 52px; height: 52px; border-radius: 16px; background: var(--sea); color: white; display: grid; place-items: center; font-size: 1.3rem; }
 .modal { position: fixed; inset: 0; background: rgba(28, 40, 48, 0.45); display: grid; place-items: center; padding: 1rem; }
 .modal-card { width: min(560px, 100%); background: var(--card); border-radius: 18px; padding: 1rem; display: grid; gap: 0.6rem; }
 .choice { width: 100%; text-align: left; border-radius: 12px; }

@@ -12,7 +12,7 @@ Washington starts use no state income tax. Federal tax, payroll tax, and sales t
 python3 -m http.server 8000
 ```
 
-Open the page, start a new life, and advance time. A waiting decision pauses the calendar.
+Open the page, start a new life, and follow the Next button. It names the first useful step. Major choices, such as a job, a loan, or a home, explain what changes now and later. A waiting decision pauses the calendar.
 
 Saves use three local slots.
 

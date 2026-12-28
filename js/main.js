@@ -173,6 +173,25 @@
 
   const views = {};
 
+  function drawBudget(opening) {
+    const budget = E.budgetSnapshot(state);
+    const stats = UI.el("<div class='stats'></div>");
+    [["Take-home pay", budget.takeHome], ["Housing", budget.housing], ["Car", budget.car], ["Food", budget.food], ["Insurance", budget.insurance], ["Debt", budget.debt], ["Money left", budget.moneyLeft], ["Savings", budget.savings]].forEach((row) => {
+      stats.appendChild(stat(row[0], E.money(row[1])));
+    });
+    viewEl.appendChild(stats);
+    viewEl.appendChild(UI.button("Spend less on food", () => { apply(E.adjustBudget(state, "food-down")); view = "Decision"; render(); }));
+    viewEl.appendChild(UI.button("Spend more on food", () => { apply(E.adjustBudget(state, "food-up")); view = "Decision"; render(); }, true));
+    viewEl.appendChild(UI.button("Move $50 to savings", () => { apply(E.adjustBudget(state, "save")); view = "Decision"; render(); }, true));
+    viewEl.appendChild(UI.button("Move $50 from savings", () => { apply(E.adjustBudget(state, "unsave")); view = "Decision"; render(); }, true));
+    if (opening) viewEl.appendChild(UI.button("Use this budget", () => {
+      apply(E.adjustBudget(state, "done"));
+      E.continueOpening(state);
+      view = "Decision";
+      render();
+    }));
+  }
+
   views.Decision = function () {
     if (state.openingResult) {
       viewEl.appendChild(UI.el("<p class='eyebrow'>After the choice</p>"));
@@ -189,7 +208,8 @@
     if (!decision) {
       viewEl.appendChild(UI.el("<p class='eyebrow'>First choices</p>"));
       viewEl.appendChild(UI.el("<h2>The first choices are in place</h2>"));
-      viewEl.appendChild(UI.el("<p>The next step is to live a month. A repair or a raise can follow, and the result uses the car, home, and job already chosen.</p>"));
+      viewEl.appendChild(UI.el("<p>The next step is to live a month. A repair choice or a raise can follow, and the result uses the path, car, home, job, and budget already chosen.</p>"));
+      drawBudget(false);
       viewEl.appendChild(UI.button("Live the next month", () => advance(1)));
       viewEl.appendChild(UI.button("Look things up", () => { view = "Overview"; render(); }, true));
       return;
@@ -201,6 +221,21 @@
     const teach = UI.el("<p class='muted'></p>");
     teach.textContent = decision.teach;
     viewEl.appendChild(teach);
+    if (state.flags.openingNotice) {
+      const noticeLine = UI.el("<p class='notice'></p>");
+      noticeLine.textContent = state.flags.openingNotice;
+      viewEl.appendChild(noticeLine);
+    }
+    if (notice && decision.kind === "budget") {
+      const noticeLine = UI.el("<p class='notice'></p>");
+      noticeLine.textContent = notice;
+      viewEl.appendChild(noticeLine);
+    }
+    if (decision.kind === "budget") {
+      drawBudget(true);
+      viewEl.appendChild(UI.button("Look things up", () => { view = "Overview"; render(); }, true));
+      return;
+    }
     const pair = UI.el("<div class='pair'></div>");
     decision.options.forEach((option) => {
       const card = UI.el("<article class='choice-card'><h3></h3><p class='muted'></p><dl></dl></article>");
@@ -373,6 +408,10 @@
     const sample = E.takeHome(state, state.job ? state.job.salary : 3000);
     viewEl.appendChild(UI.el("<p>On " + E.money(sample.gross) + " gross, estimated tax is " + E.money(sample.tax) + " and take-home is " + E.money(sample.net) + ".</p>"));
     viewEl.appendChild(UI.el("<p>Checking " + E.money(state.checking) + " · Savings " + E.money(state.savings) + " · Emergency " + E.money(state.emergency) + " · Credit score " + E.creditScore(state) + "</p>"));
+    const budget = E.budgetSnapshot(state);
+    viewEl.appendChild(UI.el("<p>Take-home " + E.money(budget.takeHome) + " · Housing " + E.money(budget.housing) + " · Car " + E.money(budget.car) + " · Food " + E.money(budget.food) + " · Insurance " + E.money(budget.insurance) + " · Debt " + E.money(budget.debt) + " · Money left " + E.money(budget.moneyLeft) + "</p>"));
+    viewEl.appendChild(UI.button("Spend less on food", () => apply(E.adjustBudget(state, "food-down"))));
+    viewEl.appendChild(UI.button("Spend more on food", () => apply(E.adjustBudget(state, "food-up")), true));
     viewEl.appendChild(UI.button("Move $200 to savings", () => decide(E.lesson("save"), () => E.transfer(state, "checking", "savings", 200))));
     viewEl.appendChild(UI.button("Move $200 to emergency fund", () => decide(E.lesson("save"), () => E.transfer(state, "checking", "emergency", 200)), true));
     state.debts.forEach((debt) => viewEl.appendChild(UI.el("<p>" + debt.name + ": " + E.money(debt.balance) + " at " + Math.round(debt.rate * 1000) / 10 + "% · payment " + E.money(debt.payment) + "</p>")));
@@ -472,7 +511,7 @@
     if (!result) return;
     const quiet = result.message === "Next question." || result.message === "Interview started.";
     if (result.message && !quiet) notice = result.message;
-    if (result.message && !quiet) {
+    if (result.message && !quiet && state.recent[0] !== result.message) {
       state.recent.unshift(result.message);
       state.recent = state.recent.slice(0, 8);
     }
@@ -490,7 +529,18 @@
     modal.hidden = false;
     document.getElementById("modal-title").textContent = scenario.title;
     const body = document.getElementById("modal-body");
-    body.innerHTML = "<p>" + scenario.description + "</p><p class='muted'>The result uses the housing, job, savings, debt, and commute already chosen.</p>";
+    body.innerHTML = "<p>" + scenario.description + "</p><p class='muted'>The result uses the housing, job, savings, insurance, debt, and commute already chosen.</p>";
+    if (scenario.choices && scenario.choices.length) {
+      scenario.choices.forEach((choice) => {
+        body.appendChild(UI.button(choice.label, () => {
+          modal.hidden = true;
+          const result = E.resolveScenario(state, choice.id);
+          apply(result);
+          if (result && result.result) showScenarioResult(result.result);
+        }));
+      });
+      return;
+    }
     body.appendChild(UI.button("See what changed", () => {
       modal.hidden = true;
       const result = E.resolveScenario(state);

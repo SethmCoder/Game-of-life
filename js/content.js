@@ -12,10 +12,10 @@
   ];
 
   const LOCATIONS = [
-    { id: "seattle", name: "Seattle", col: 1.18, wage: 1.12, taxNote: "Washington has no state income tax. Seattle sales tax is modeled at 10.35%." },
-    { id: "tacoma", name: "Tacoma", col: 1.0, wage: 1.0, taxNote: "Washington has no state income tax. Local sales tax is modeled at 10.2%." },
-    { id: "spokane", name: "Spokane", col: 0.86, wage: 0.9, taxNote: "Washington has no state income tax. Local sales tax is modeled at 9%." },
-    { id: "portland", name: "Portland", col: 1.08, wage: 1.02, taxNote: "Oregon income tax is modeled as a simplified state bracket. This is not tax advice." },
+    { id: "seattle", name: "Harbor City", col: 1.18, wage: 1.12, taxNote: "Washington has no state income tax. Local sales tax is modeled at 10.35%." },
+    { id: "tacoma", name: "Milltown", col: 1.0, wage: 1.0, taxNote: "Washington has no state income tax. Local sales tax is modeled at 10.2%." },
+    { id: "spokane", name: "Pine Falls", col: 0.86, wage: 0.9, taxNote: "Washington has no state income tax. Local sales tax is modeled at 9%." },
+    { id: "portland", name: "Riverbend", col: 1.08, wage: 1.02, taxNote: "Oregon income tax is modeled as a simplified state bracket. This is not tax advice." },
   ];
 
   const SCENARIOS = [
@@ -64,7 +64,7 @@
     });
   });
 
-  const EMPLOYERS = ["Northline", "Harbor & Co", "Cascade Works", "Pike Systems", "Rainier Health", "Sound Transit Partners", "Olympic Fabrication", "Cedar Legal", "Ballard Kitchen", "Union Labs"];
+  const EMPLOYERS = ["Northline", "Harbor & Co", "Cascade Works", "Pike Systems", "Northline Clinic", "Harbor Transit", "Olympic Fabrication", "Cedar Legal", "Cedar Kitchen", "Union Labs"];
 
   function jobListings() {
     const jobs = [];
@@ -98,14 +98,14 @@
 
   function educationPrograms() {
     const schools = [
-      { school: "Seattle Central College", kind: "community", tuition: 420, months: 24, admit: 0 },
-      { school: "University of Washington", kind: "public", tuition: 1400, months: 48, admit: 3.0 },
-      { school: "Whitman College", kind: "private", tuition: 2800, months: 48, admit: 3.4 },
-      { school: "South Seattle Trade School", kind: "trade", tuition: 380, months: 18, admit: 0 },
-      { school: "Lake Washington Technical", kind: "technical", tuition: 510, months: 20, admit: 0 },
+      { school: "Harbor Community College", kind: "community", tuition: 420, months: 24, admit: 0 },
+      { school: "Northline University", kind: "public", tuition: 1400, months: 48, admit: 3.0 },
+      { school: "Cedar College", kind: "private", tuition: 2800, months: 48, admit: 3.4 },
+      { school: "Milltown Trade School", kind: "trade", tuition: 380, months: 18, admit: 0 },
+      { school: "Lakeside Technical", kind: "technical", tuition: 510, months: 20, admit: 0 },
       { school: "Open Campus Online", kind: "online", tuition: 260, months: 16, admit: 0 },
       { school: "Cascade Certificate Center", kind: "certificate", tuition: 190, months: 6, admit: 0 },
-      { school: "Puget Sound Apprenticeship", kind: "apprenticeship", tuition: 0, months: 36, admit: 0 },
+      { school: "Cedar Trade Hall", kind: "apprenticeship", tuition: 0, months: 36, admit: 0 },
     ];
     const programs = [];
     FIELDS.forEach((field, i) => {
@@ -125,12 +125,12 @@
         });
       });
     });
-    programs.push({ id: "edu-nursing-clinical", name: "nursing clinical track at Seattle Central College", field: "nursing", school: "Seattle Central College", kind: "community", tuition: 640, months: 24, admitGpa: 2.5, stipend: 0 });
-    programs.push({ id: "edu-aviation-maint", name: "aviation maintenance at South Seattle Trade School", field: "aviation", school: "South Seattle Trade School", kind: "trade", tuition: 470, months: 18, admitGpa: 0, stipend: 0 });
-    programs.push({ id: "edu-law-prep", name: "law foundation at University of Washington", field: "law", school: "University of Washington", kind: "public", tuition: 2100, months: 36, admitGpa: 3.2, stipend: 0 });
-    programs.push({ id: "edu-med-prep", name: "pre-medicine at University of Washington", field: "medicine", school: "University of Washington", kind: "public", tuition: 1800, months: 48, admitGpa: 3.3, stipend: 0 });
+    programs.push({ id: "edu-nursing-clinical", name: "nursing clinical track at Harbor Community College", field: "nursing", school: "Harbor Community College", kind: "community", tuition: 640, months: 24, admitGpa: 2.5, stipend: 0 });
+    programs.push({ id: "edu-aviation-maint", name: "aviation maintenance at Milltown Trade School", field: "aviation", school: "Milltown Trade School", kind: "trade", tuition: 470, months: 18, admitGpa: 0, stipend: 0 });
+    programs.push({ id: "edu-law-prep", name: "law foundation at Northline University", field: "law", school: "Northline University", kind: "public", tuition: 2100, months: 36, admitGpa: 3.2, stipend: 0 });
+    programs.push({ id: "edu-med-prep", name: "pre-medicine at Northline University", field: "medicine", school: "Northline University", kind: "public", tuition: 1800, months: 48, admitGpa: 3.3, stipend: 0 });
     programs.push({ id: "edu-cs-online", name: "software certificate online", field: "software", school: "Open Campus Online", kind: "online", tuition: 240, months: 12, admitGpa: 0, stipend: 0 });
-    programs.push({ id: "edu-plumb-app", name: "plumbing apprenticeship", field: "plumbing", school: "Puget Sound Apprenticeship", kind: "apprenticeship", tuition: 0, months: 48, admitGpa: 0, stipend: 2400 });
+    programs.push({ id: "edu-plumb-app", name: "plumbing apprenticeship", field: "plumbing", school: "Cedar Trade Hall", kind: "apprenticeship", tuition: 0, months: 48, admitGpa: 0, stipend: 2400 });
     return programs;
   }
 
@@ -185,12 +185,12 @@
       ["family", 0, 4, 2, 1900],
       ["luxury", 0, 3, 3, 2400],
     ];
-    const hoods = ["Capitol Hill", "Ballard", "Beacon Hill", "Tacoma Hilltop", "Spokane South Hill", "Portland Alberta"];
+    const hoods = [["Cedar Hill", "seattle"], ["Harbor Flats", "seattle"], ["Juniper Hill", "seattle"], ["Mill District", "tacoma"], ["Pine South", "spokane"], ["River Bend", "portland"]];
     const list = [];
     for (let i = 0; i < 54; i += 1) {
       const type = types[i % types.length];
-      const hood = hoods[i % hoods.length];
-      const loc = hood.indexOf("Tacoma") >= 0 ? "tacoma" : hood.indexOf("Spokane") >= 0 ? "spokane" : hood.indexOf("Portland") >= 0 ? "portland" : "seattle";
+      const hood = hoods[i % hoods.length][0];
+      const loc = hoods[i % hoods.length][1];
       const rent = type[1] ? Math.round(type[1] * (0.9 + (i % 5) * 0.05) * (loc === "seattle" ? 1.15 : 1)) : Math.round(type[4] * 1.1);
       const price = type[1] ? 0 : Math.round((180000 + type[4] * 180 + (i % 7) * 12000) * (loc === "seattle" ? 1.25 : 1));
       list.push({

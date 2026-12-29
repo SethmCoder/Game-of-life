@@ -176,6 +176,13 @@ const buyHomeDecision = E.openingDecision(buyer);
 const buyCard = buyHomeDecision.options.find((option) => option.id.indexOf("buy-") === 0);
 assert(buyCard && buyHomeDecision.options.some((option) => option.id === "stay"), "buying is offered beside rent when the deposit can be paid");
 assert(buyCard.facts.some((fact) => fact[0] === "Down payment") && buyCard.facts.some((fact) => fact[0] === "Monthly cost") && (buyCard.note || "").indexOf("not always better") >= 0, "the buy card shows the down payment, the monthly cost, and that buying is not always better");
+assert(E.chooseOpening(buyer, buyCard.id).ok && !buyer.ownedHome, "choosing to buy asks for a mortgage before the home is bought");
+E.continueOpening(buyer);
+const mortgageDecision = E.openingDecision(buyer);
+assert(mortgageDecision && mortgageDecision.kind === "mortgage" && mortgageDecision.options.length === 2, "buying compares two mortgage offers");
+assert(mortgageDecision.options.every((option) => option.facts.some((fact) => fact[0] === "Down payment") && option.facts.some((fact) => fact[0] === "Monthly payment") && option.facts.some((fact) => fact[0] === "Total interest")), "each mortgage offer shows the down payment, the monthly payment, and the total interest");
+assert(mortgageDecision.options[0].facts.find((fact) => fact[0] === "Total interest")[1] !== mortgageDecision.options[1].facts.find((fact) => fact[0] === "Total interest")[1], "the two mortgage offers have different total interest");
+assert(E.chooseOpening(buyer, "mortgage-30").ok && buyer.ownedHome && buyer.debts.some((debt) => debt.kind === "mortgage" && debt.years === 30), "confirming a mortgage offer buys the home");
 const aloneCost = E.livingCosts(fresh).housing;
 assert(E.chooseOpening(fresh, "roommates").ok && fresh.housing.id === "roommate" && E.livingCosts(fresh).housing < aloneCost, "choosing roommates lowers the monthly housing cost");
 E.continueOpening(fresh);
@@ -381,6 +388,42 @@ E.advanceMonth(healthOnly);
 reachRepair(healthOnly);
 assert(healthOnly.pendingScenario.choices.find((choice) => choice.id === "repair").cost > 400, "a health policy does not pay the car repair");
 assert(coverLife.investments.some((row) => row.kind === "index"), "choosing the broad fund records the holding");
+const billLife = preparedLife("Bills", cheaperHome, steadyJob, 0);
+billLife.policies = {
+  health: { name: "Fuller health policy", kind: "health", premium: 78, deductible: 150 },
+  home: { name: "Home insurance", kind: "home", declined: true, premium: 0, deductible: null },
+};
+billLife.checking = 2000;
+E.advanceMonth(billLife);
+reachRepair(billLife);
+E.resolveScenario(billLife, "repair");
+E.continueScenarioResult(billLife);
+E.resolveScenario(billLife, "stay");
+E.continueScenarioResult(billLife);
+assert(billLife.pendingScenario.id === "health-bill" && billLife.pendingScenario.choices.find((choice) => choice.id === "pay").cost === 150, "a health bill uses the health deductible");
+E.resolveScenario(billLife, "pay");
+E.continueScenarioResult(billLife);
+assert(billLife.pendingScenario.id === "home-repair" && billLife.pendingScenario.choices.find((choice) => choice.id === "pay").cost === 920, "a declined home policy leaves the full home repair due");
+const laterBillLife = preparedLife("DelayBill", cheaperHome, steadyJob, 0);
+laterBillLife.policies = {
+  health: { name: "Fuller health policy", kind: "health", premium: 78, deductible: 150 },
+  home: { name: "Fuller home policy", kind: "home", premium: 36, deductible: 250 },
+};
+laterBillLife.checking = 4000;
+E.advanceMonth(laterBillLife);
+reachRepair(laterBillLife);
+E.resolveScenario(laterBillLife, "repair");
+E.continueScenarioResult(laterBillLife);
+E.resolveScenario(laterBillLife, "stay");
+E.continueScenarioResult(laterBillLife);
+assert(laterBillLife.pendingScenario.choices.find((choice) => choice.id === "delay").later === 150, "delaying the health bill still shows the deductible that comes due later");
+E.resolveScenario(laterBillLife, "delay");
+E.continueScenarioResult(laterBillLife);
+assert(laterBillLife.pendingScenario.id === "home-repair" && laterBillLife.pendingScenario.choices.find((choice) => choice.id === "pay").cost === 250, "a home repair uses the home deductible");
+E.resolveScenario(laterBillLife, "pay");
+E.continueScenarioResult(laterBillLife);
+const monthResult = E.advanceMonth(laterBillLife);
+assert(monthResult.ok && laterBillLife.flags.unpaidBills.length === 0 && laterBillLife.recent.some((line) => line.indexOf("delayed health bill came due") >= 0 && line.indexOf("$150") >= 0), "a delayed health bill comes due the next month");
 
 if (failed) {
   console.error(failed + " checks failed");

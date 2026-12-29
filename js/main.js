@@ -261,6 +261,16 @@
           facts.length = 0;
           card.querySelector(".muted").textContent = choice.note;
           facts.push(["Amount", E.money(choice.amount)], ["What this does", choice.note]);
+        } else if (scenario.id === "health-bill" || scenario.id === "home-repair") {
+          facts.length = 0;
+          const art = UI.el("<div class='choice-art'></div>");
+          art.innerHTML = UI.picture(scenario.id === "home-repair" ? "homebill" : "health");
+          card.insertBefore(art, card.firstChild);
+          card.querySelector(".muted").textContent = choice.id === "delay" ? "Pay less now. The amount due comes due next month." : "Pay the amount due now";
+          facts.push(["Bill", E.money(choice.bill)]);
+          if (choice.deductible != null) facts.push(["Deductible", E.money(choice.deductible)]);
+          facts.push(["Cost now", E.money(choice.cost)]);
+          if (choice.id === "delay") facts.push(["Later cost", E.money(choice.later)]);
         }
         facts.forEach((fact) => {
           const row = UI.el("<div><dt></dt><dd></dd></div>");
@@ -290,6 +300,7 @@
     }
     viewEl.appendChild(UI.el("<p class='eyebrow'>Decision</p>"));
     const heading = UI.el("<h2></h2>");
+    heading.className = "decision-head";
     heading.textContent = decision.title;
     viewEl.appendChild(heading);
     const teach = UI.el("<p class='muted'></p>");
@@ -314,10 +325,16 @@
     decision.options.forEach((option) => {
       const card = UI.el("<article class='choice-card'><h3></h3><p class='muted'></p><dl></dl></article>");
       if (option.available === false) card.classList.add("unavailable");
+      if (option.art) {
+        const art = UI.el("<div class='choice-art'></div>");
+        art.innerHTML = UI.picture(option.art);
+        card.insertBefore(art, card.firstChild);
+      }
       card.querySelector("h3").textContent = option.title;
       card.querySelector(".muted").textContent = option.subtitle;
       option.facts.forEach((fact) => {
         const row = UI.el("<div><dt></dt><dd></dd></div>");
+        if (["Price", "Monthly cost", "Monthly payment", "Pay", "Total interest", "Cost now"].indexOf(fact[0]) >= 0) row.className = "key-fact";
         row.querySelector("dt").textContent = fact[0];
         row.querySelector("dd").textContent = fact[1];
         card.querySelector("dl").appendChild(row);
@@ -344,11 +361,16 @@
   };
 
   views.Overview = function () {
+    const strip = UI.el("<div class='money-strip'></div>");
+    [["Cash", state.checking], ["Debt", E.debtTotal(state)], ["Net worth", E.netWorth(state)]].forEach((row) => {
+      const item = UI.el("<div class='stat'><span></span><b></b></div>");
+      item.querySelector("span").textContent = row[0];
+      item.querySelector("b").textContent = E.money(row[1]);
+      strip.appendChild(item);
+    });
+    viewEl.appendChild(strip);
     const stats = UI.el("<div class='stats'></div>");
-    stats.appendChild(stat("Cash", E.money(state.checking)));
     stats.appendChild(stat("Savings", E.money(state.savings)));
-    stats.appendChild(stat("Debt", E.money(E.debtTotal(state))));
-    stats.appendChild(stat("Net worth", E.money(E.netWorth(state))));
     stats.appendChild(stat("Income", E.money(state.job ? state.job.salary : 0)));
     stats.appendChild(stat("Monthly costs", E.money(E.expenseTotal(state))));
     stats.appendChild(stat("Credit", String(E.creditScore(state))));
@@ -593,7 +615,7 @@
 
   function apply(result) {
     if (!result) return;
-    const quiet = result.message === "Next question." || result.message === "Interview started.";
+    const quiet = result.message === "Next question." || result.message === "Interview started." || result.message === "The next decision is ready.";
     if (result.message && !quiet) notice = result.message;
     if (result.message && !quiet && state.recent[0] !== result.message) {
       state.recent.unshift(result.message);

@@ -509,12 +509,57 @@
     return { ok: true, message: "Lease started. Deposit and moving costs were paid." };
   }
 
-  function buyHome(state, homeId) {
+  function mortgageOffers(state, homeId) {
+    const listing = C.housing.find((home) => home.id === homeId);
+    if (!listing || !listing.price) return [];
+    const price = Math.round(listing.price * state.economy.housing);
+    const closing = round(price * 0.03);
+    const score = creditScore(state);
+    const base = state.economy.rates + (score >= 740 ? 0 : 0.01);
+    return [
+      { id: "mortgage-30", lender: "Harbor Mutual", downRate: 0.1, years: 30, rate: base + 0.004 },
+      { id: "mortgage-15", lender: "Cedar Credit", downRate: 0.2, years: 15, rate: Math.max(0.03, base - 0.004) },
+    ].map((offer) => {
+      const down = round(price * offer.downRate);
+      const principal = price - down;
+      const payment = mortgagePayment(principal, offer.rate, offer.years);
+      const interest = round(payment * offer.years * 12 - principal);
+      return { id: offer.id, lender: offer.lender, down, closing, years: offer.years, rate: offer.rate, payment, interest, due: down + closing, price };
+    });
+  }
+
+  function mortgageDecision(state) {
+    const offers = mortgageOffers(state, state.flags.openingBuyPick);
+    return {
+      kind: "mortgage",
+      title: "Which mortgage?",
+      teach: "The home is not bought yet. Compare the down payment, the monthly payment, and the total interest before you confirm. A lower monthly payment can still cost more interest. Neither offer is always the better one. Buying is not always better than renting.",
+      options: offers.map((offer) => ({
+        id: offer.id,
+        title: offer.lender,
+        art: offer.years === 15 ? "mortgageShort" : "mortgage",
+        subtitle: offer.years + "-year mortgage",
+        available: state.checking + state.savings >= offer.due && creditScore(state) >= 620,
+        facts: [
+          ["Down payment", money(offer.down)],
+          ["Closing costs", money(offer.closing)],
+          ["Rate", Math.round(offer.rate * 1000) / 10 + "%"],
+          ["Monthly payment", money(offer.payment)],
+          ["Total interest", money(offer.interest)],
+        ],
+      })),
+    };
+  }
+
+  function buyHome(state, homeId, offerId) {
     const listing = C.housing.find((h) => h.id === homeId);
     if (!listing || !listing.price) return { ok: false, message: "That listing is not for sale." };
-    const price = Math.round(listing.price * state.economy.housing);
-    const down = round(price * 0.1);
-    const closing = round(price * 0.03);
+    const offers = mortgageOffers(state, homeId);
+    const offer = offers.find((item) => item.id === offerId) || offers[0];
+    if (!offer) return { ok: false, message: "That listing is not for sale." };
+    const price = offer.price;
+    const down = offer.down;
+    const closing = offer.closing;
     if (state.checking + state.savings < down + closing) return { ok: false, message: "Buying needs a down payment and closing costs." };
     const score = creditScore(state);
     if (score < 620) return { ok: false, message: "The mortgage was declined because of credit." };
@@ -524,17 +569,18 @@
     need -= fromCheck;
     state.savings = round(state.savings - need);
     const principal = price - down;
-    const rate = state.economy.rates + (score >= 740 ? 0 : 0.01);
-    const payment = mortgagePayment(principal, rate, 30);
+    const rate = offer.rate;
+    const payment = offer.payment;
+    const years = offer.years;
     state.debts = state.debts.filter((d) => d.kind !== "mortgage");
-    state.debts.push({ id: "mortgage", name: "Mortgage", balance: principal, rate, payment, kind: "mortgage", years: 30 });
+    state.debts.push({ id: "mortgage", name: offer.lender + " mortgage", balance: principal, rate, payment, kind: "mortgage", years });
     state.ownedHome = { id: listing.id, value: price, price };
     state.housing = { id: listing.id, kind: listing.kind, rent: 0, mortgage: payment, utilities: listing.utilities, insurance: listing.insurance, maintenance: listing.maintenance, tax: round(price * listing.taxRate / 12), neighborhood: listing.neighborhood, location: listing.location };
     state.location = listing.location;
     state.credit.inquiries += 1;
     log(state, "Bought a " + listing.kind + " in " + listing.neighborhood + ".");
     explain(state, "mortgage");
-    return { ok: true, message: "Home purchased. Mortgage payment is " + money(payment) + "." };
+    return { ok: true, message: "Home purchased with " + offer.lender + ". Mortgage payment is " + money(payment) + ". Total interest is " + money(offer.interest) + "." };
   }
 
   function sellHome(state) {
@@ -1079,6 +1125,15 @@
       state.checking = round(state.checking + draw);
     }
 
+    if (state.flags.unpaidBills && state.flags.unpaidBills.length) {
+      state.flags.unpaidBills.forEach((bill) => {
+        const paid = payFromReserves(state, bill.amount);
+        const line = bill.label + " came due. Paid " + money(bill.amount) + (paid.from ? " from " + paid.from : "") + ".";
+        log(state, line);
+        note(state, line);
+      });
+      state.flags.unpaidBills = [];
+    }
     const costs = livingCosts(state);
     const spend = expenseTotal(state) - costs.debt;
     if (state.checking >= spend) state.checking = round(state.checking - spend);
@@ -1762,11 +1817,16 @@
     if (pending.id === "invest-choice" && choiceId && ["leave-savings", "broad-fund", "pay-debt"].indexOf(choiceId) < 0) {
       return { ok: false, message: "Choose savings, a broad fund, or paying down debt." };
     }
+    if ((pending.id === "health-bill" || pending.id === "home-repair") && choiceId && ["pay", "delay"].indexOf(choiceId) < 0) {
+      return { ok: false, message: "Choose to pay or delay." };
+    }
     let result;
     if (pending.id === "card-choice") result = payCardChoice(state, choiceId || "pay-min");
     else if (pending.id === "invest-choice") result = investChoiceResult(state, choiceId || "leave-savings");
     else if (pending.id === "repair-choice" || pending.id === "repair") result = repairChoiceScenario(state, choiceId || "repair");
     else if (pending.id === "promotion-choice") result = promotionScenario(state, choiceId === "promote" ? "promote" : "stay");
+    else if (pending.id === "health-bill") result = billResult(state, "health", choiceId || "pay");
+    else if (pending.id === "home-repair") result = billResult(state, "home", choiceId || "pay");
     else result = opportunityScenario(state);
     state.scenarioResults = state.scenarioResults || [];
     state.scenarioResults.push(result);
@@ -1797,8 +1857,65 @@
       };
       return { ok: true, message: result.summary, result, next: true };
     }
+    if (pending.id === "promotion-choice") {
+      state.pendingScenario = billPending(state, "health");
+      return { ok: true, message: result.summary, result, next: true };
+    }
+    if (pending.id === "health-bill") {
+      state.pendingScenario = billPending(state, "home");
+      return { ok: true, message: result.summary, result, next: true };
+    }
     state.flags.scenariosDone = true;
     return { ok: true, message: result.summary, result, next: false };
+  }
+
+  function billQuote(state, kind) {
+    const bill = kind === "home" ? 920 : 680;
+    const policy = policyOf(state, kind);
+    const cost = policy ? Math.min(bill, policy.deductible) : bill;
+    return { bill, cost, deductible: policy ? policy.deductible : null, covered: !!policy };
+  }
+
+  function billPending(state, kind) {
+    const quote = billQuote(state, kind);
+    const home = kind === "home";
+    return {
+      id: home ? "home-repair" : "health-bill",
+      title: home ? "Home repair" : "Health bill",
+      description: (home ? "A home repair bill arrived." : "A clinic bill arrived.") + (quote.covered ? " The " + kind + " policy deductible is " + money(quote.deductible) + ", so the cost now is " + money(quote.cost) + "." : " No " + kind + " policy was chosen, so the full bill of " + money(quote.bill) + " is due.") + " Car insurance does not pay this bill.",
+      choices: [
+        { id: "pay", label: home ? "Pay the home repair" : "Pay the health bill", bill: quote.bill, deductible: quote.deductible, cost: quote.cost, kind },
+        { id: "delay", label: "Delay the payment", bill: quote.bill, cost: home ? 140 : 90, later: quote.cost, kind },
+      ],
+    };
+  }
+
+  function billResult(state, kind, choice) {
+    const quote = billQuote(state, kind);
+    const cost = choice === "delay" ? (kind === "home" ? 140 : 90) : quote.cost;
+    const before = { checking: state.checking, savings: state.savings, emergency: state.emergency, stress: state.stress };
+    const paid = payFromReserves(state, cost);
+    if (choice === "delay") {
+      state.flags.unpaidBills = state.flags.unpaidBills || [];
+      state.flags.unpaidBills.push({ kind, amount: quote.cost, label: kind === "home" ? "The delayed home repair" : "The delayed health bill" });
+    }
+    state.stress = clamp(state.stress + (choice === "delay" ? 3 : 1), 0, 100);
+    const policyName = kind === "home" ? "Home insurance" : "Health insurance";
+    const because = [
+      choice === "delay" ? "Delaying paid " + money(cost) + " now. The amount that was due, " + money(quote.cost) + ", comes due next month." : quote.covered ? policyName + " used its deductible. The bill was " + money(quote.bill) + ", and the amount paid was " + money(cost) + "." : "No " + kind + " policy was in place, so the full bill of " + money(quote.bill) + " was due.",
+      paid.from ? "The bill was paid from " + paid.from + "." : "",
+      kind === "health" ? "Car insurance and home insurance do not pay a health bill." : "Car insurance and health insurance do not pay a home repair.",
+    ].filter(Boolean);
+    return {
+      title: kind === "home" ? "Home repair" : "Health bill",
+      kind: "setback",
+      choice,
+      cost,
+      cashChange: round((state.checking + state.savings + state.emergency) - (before.checking + before.savings + before.emergency) - (paid.card || 0)),
+      stressChange: state.stress - before.stress,
+      because,
+      summary: (kind === "home" ? "Home repair" : "Health bill") + ": paid " + money(cost) + ". " + because.join(" "),
+    };
   }
 
   function continueScenarioResult(state) {
@@ -1869,6 +1986,7 @@
       const options = [{
         id: "no-car",
         title: "No car",
+        art: "bus",
         subtitle: "Bus and walking",
         facts: [
           ["Price now", money(0)],
@@ -1885,6 +2003,7 @@
         options.push({
           id: listing.id,
           title: row[2],
+          art: row[0] === "sedan" ? "sedan" : "hatch",
           subtitle: listing.year + " " + listing.make + " " + listing.model,
           facts: vehicleFacts(listing, offer),
         });
@@ -1916,11 +2035,15 @@
         options,
       };
     }
+    if (state.flags.openingBuyPick && !state.flags.openingHome) {
+      return mortgageDecision(state);
+    }
     if (!state.flags.openingHome) {
       const current = state.housing;
       const options = [{
         id: "stay",
         title: "Rent alone",
+        art: "alone",
         subtitle: current.neighborhood,
         facts: [
           ["Rent", money(current.rent || 0)],
@@ -1932,6 +2055,7 @@
       }, {
         id: "roommates",
         title: "Roommates",
+        art: "roommates",
         subtitle: "Share a larger apartment",
         facts: [
           ["Your rent", money(round((current.rent || 0) * 0.55))],
@@ -1943,6 +2067,7 @@
       }, {
         id: "family",
         title: "Family",
+        art: "family",
         subtitle: "Live with family",
         facts: [
           ["Rent", money(200)],
@@ -1987,6 +2112,7 @@
           options.push({
             id: "buy-" + sale.id,
             title: "Buy a " + sale.kind,
+            art: sale.kind === "condo" ? "condo" : sale.kind === "townhouse" ? "townhouse" : "house",
             subtitle: placeName[sale.neighborhood] || sale.neighborhood,
             facts: [
               ["Price", money(price)],
@@ -2040,6 +2166,7 @@
         options.push({
           id: listing.id,
           title: listing.title,
+          art: listing.title === "Line cook" ? "kitchen" : listing.title === "Medical assistant" ? "clinic" : "office",
           subtitle: ({ "Office assistant": "Harbor Office", "Line cook": "Cedar Kitchen", "Medical assistant": "Northline Clinic" }[listing.title] || listing.employer) + " · " + listing.industry,
           facts: [
             ["Pay", money(pay) + " a month"],
@@ -2092,6 +2219,9 @@
   function vehicleFacts(listing, offer) {
     return [
       ["Price", money(offer.price)],
+      ["Monthly cost", money(offer.monthly)],
+      ["Payment", money(offer.payment) + " a month"],
+      ["Down payment", money(offer.down)],
       ["New or used", listing.year >= 2024 ? "New" : "Used"],
       ["Reliability", String(listing.reliability)],
       ["Fuel", listing.mpg + (listing.powertrain === "electric" ? " mpge" : " mpg")],
@@ -2099,11 +2229,8 @@
       ["Maintenance", money(listing.maintenance || 40) + " estimate"],
       ["Registration", money(12) + " a month"],
       ["Depreciation", money(Math.round(offer.price * 0.12)) + " first year"],
-      ["Seats", listing.category === "sedan" ? "5" : "5"],
+      ["Seats", "5"],
       ["Cargo", listing.category === "sedan" ? "Medium" : "Small"],
-      ["Down payment", money(offer.down)],
-      ["Payment", money(offer.payment) + " a month"],
-      ["Monthly cost", money(offer.monthly)],
     ];
   }
 
@@ -2258,10 +2385,8 @@
         log(state, "Moved in with family.");
         result = { ok: true, message: "Family housing costs " + money(200) + " rent and " + money(40) + " utilities. The commute is 34 minutes." };
       } else if (choiceId.indexOf("buy-") === 0) {
-        result = buyHome(state, choiceId.slice(4));
-        if (!result.ok) return result;
-        state.flags.openingHome = choiceId;
-        state.flags.housingChoice = state.housing.neighborhood + " buy";
+        state.flags.openingBuyPick = choiceId.slice(4);
+        result = { ok: true, message: "The home is not bought yet. Compare two mortgage offers before you confirm." };
       } else {
         result = rentHome(state, choiceId, true);
         if (!result.ok) {
@@ -2270,6 +2395,14 @@
         }
         state.flags.openingHome = choiceId;
       }
+    } else if (decision.kind === "mortgage") {
+      result = buyHome(state, state.flags.openingBuyPick, choiceId);
+      if (!result.ok) {
+        state.flags.openingNotice = result.message;
+        return result;
+      }
+      state.flags.openingHome = choiceId;
+      state.flags.housingChoice = state.housing.neighborhood + " buy";
     } else if (decision.kind === "insurance") {
       const policies = {
         "car-basic": { name: "Cheaper car policy", kind: "car", premium: 28, deductible: 800 },

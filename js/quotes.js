@@ -82,5 +82,5 @@
     }
   }
 
-  root.MapleQuotes = { SOURCE, parsePrice, readRealTime, timingLabel, normalizeQuote, quoteUrl, fetchQuotes };
+  root.SeattleQuotes = { SOURCE, parsePrice, readRealTime, timingLabel, normalizeQuote, quoteUrl, fetchQuotes };
 })(typeof window !== "undefined" ? window : globalThis);

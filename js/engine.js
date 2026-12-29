@@ -7,6 +7,11 @@
     const v = round(n);
     return (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
   }
+
+  function moneyExact(n) {
+    const v = round(n);
+    return (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
   function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
   function locOf(state) { return C.LOCATIONS.find((l) => l.id === state.location) || C.LOCATIONS[0]; }
   function occOf(id) { return C.OCCUPATIONS.find((o) => o.id === id); }
@@ -53,7 +58,7 @@
     const spendLevel = state.budget && state.budget.spend ? state.budget.spend : 1;
     const food = 280 * loc.col * (state.household || 1) * foodLevel;
     const transport = state.vehicles.length ? state.vehicles.reduce((sum, v) => sum + v.fuel + v.insurance + 25, 0) : 70 * loc.col;
-    const health = 40 * loc.col + (state.age > 64 ? 90 : 0);
+    const health = 40 * loc.col + (state.age > 64 ? 90 : 0) + (state.policy && state.policy.premium ? state.policy.premium : 0);
     const lifestyle = 80 * loc.col * spendLevel;
     const tuition = state.education && state.education.enrolled ? state.education.tuition : 0;
     const family = (state.children || 0) * 420 * loc.col;
@@ -1442,11 +1447,20 @@
 
   function repairQuote(state, choice) {
     const car = state.vehicles[0];
-    const insured = car ? (car.insurance || 0) >= 90 : (state.housing && state.housing.insurance || 0) >= 40;
-    let cost = choice === "replace" ? 1800 : choice === "delay" ? 140 : 720;
-    if (insured && choice !== "delay") cost -= choice === "replace" ? 200 : 180;
+    const bill = choice === "replace" ? 1800 : choice === "delay" ? 140 : 900;
+    const deductible = state.policy && state.policy.deductible != null ? state.policy.deductible : null;
+    let cost = bill;
+    let insured = false;
+    if (deductible != null && choice !== "delay") {
+      cost = Math.min(bill, deductible);
+      insured = true;
+    } else {
+      const covered = car ? (car.insurance || 0) >= 90 : (state.housing && state.housing.insurance || 0) >= 40;
+      if (covered && choice !== "delay") cost -= choice === "replace" ? 200 : 180;
+      insured = covered;
+    }
     if (choice === "delay" && car && car.reliability < 60) cost += 80;
-    return { cost: Math.max(80, cost), insured };
+    return { cost: Math.max(80, cost), insured, bill, deductible };
   }
 
   function repairChoiceScenario(state, choice) {
@@ -1469,7 +1483,7 @@
     const cashChange = round((state.checking + state.savings + state.emergency) - (before.checking + before.savings + before.emergency) - (paid.card || 0));
     const because = [
       choice === "replace" ? "Replacing the car cost more now and avoided keeping the damaged one." : choice === "delay" ? "Delaying kept more cash now. The car's reliability fell, so the next problem can cost more." : "Repairing kept the current car and paid the repair bill.",
-      quote.insured ? "Insurance on the current car or home lowered the bill." : "The current insurance did not lower this bill.",
+      quote.deductible != null ? "The policy deductible is " + money(quote.deductible) + ". The bill was " + money(quote.bill) + ", and the amount paid was " + money(quote.cost) + "." : quote.insured ? "Insurance on the current car or home lowered the bill." : "The current insurance did not lower this bill.",
       paid.used && paid.used.emergency > 0 ? "Emergency savings paid " + money(paid.used.emergency) + " of the bill." : "There was no emergency fund for this bill.",
       paid.from ? "The bill was paid from " + paid.from + "." : "",
     ].filter(Boolean);
@@ -1492,11 +1506,11 @@
     state.pendingScenario = {
       id: "repair-choice",
       title: "Car repair",
-      description: "The car needs work after the choices already made. Repair it, replace it, or delay. The cost depends on insurance and on whether savings can cover the bill.",
+      description: "The car needs work after the choices already made. Repair it, replace it, or delay. The deductible and savings change what this costs now.",
       choices: [
-        { id: "repair", label: "Repair it" },
-        { id: "replace", label: "Replace it" },
-        { id: "delay", label: "Delay the repair" },
+        { id: "repair", label: "Repair it", cost: repairQuote(state, "repair").cost, bill: repairQuote(state, "repair").bill },
+        { id: "replace", label: "Replace it", cost: repairQuote(state, "replace").cost, bill: repairQuote(state, "replace").bill },
+        { id: "delay", label: "Delay the repair", cost: repairQuote(state, "delay").cost, bill: repairQuote(state, "delay").bill },
       ],
     };
     return { ok: true, paused: true, message: state.pendingScenario.title };
@@ -1562,15 +1576,23 @@
     if (state.openingResult) return null;
     if (!state.flags.openingPath && !state.flags.openingCar && !state.flags.openingHome && !state.job && !(state.education && state.education.enrolled)) {
       const college = C.programs.find((program) => program.kind === "community" && !program.admitGpa) || C.programs[0];
-      const trade = C.programs.find((program) => program.kind === "apprenticeship") || C.programs.find((program) => program.kind === "trade");
+      const university = C.programs.find((program) => program.kind === "public") || college;
+      const tradeSchool = C.programs.find((program) => program.kind === "trade" && !program.admitGpa) || C.programs.find((program) => program.kind === "trade");
+      const trade = C.programs.find((program) => program.kind === "apprenticeship") || tradeSchool;
+      const startup = BUSINESS.consulting.startup;
+      const cash = round(state.checking + state.savings);
       return {
         kind: "path",
         title: "How will you start?",
-        teach: "College uses tuition and several years before the credential. An apprenticeship can pay a stipend while you train, on a longer schedule. Starting work can bring pay now and leaves later training open. None of these is always the better start.",
+        teach: "University and community college use tuition, on different schedules. Trade school is shorter than a degree. An apprenticeship can pay a stipend while you train. A gap year has no tuition and no pay. Work can bring pay now. A small business needs startup cash, and revenue is not profit. None of these is always the better start.",
         options: [
+          { id: "university", title: "University", subtitle: "Northline University", facts: [["Tuition", money(university.tuition) + " a month"], ["Time", university.months + " months"], ["Pay now", money(0)], ["Credential", "After the program"]] },
           { id: "college", title: "College", subtitle: "Harbor Community College", facts: [["Tuition", money(college.tuition) + " a month"], ["Time", college.months + " months"], ["Pay now", money(0)], ["Credential", "After the program"]] },
+          { id: "trade-school", title: "Trade school", subtitle: "Milltown Trade School", facts: [["Tuition", money(tradeSchool.tuition) + " a month"], ["Time", tradeSchool.months + " months"], ["Pay now", money(0)], ["Credential", "After the program"]] },
           { id: "trade", title: "Apprenticeship", subtitle: "Cedar Trade Hall", facts: [["Tuition", money(trade.tuition) + " a month"], ["Time", trade.months + " months"], ["Pay now", money(trade.stipend || 0) + " a month"], ["Credential", "After training"]] },
+          { id: "gap", title: "Gap year", subtitle: "A year before school or work", facts: [["Tuition", money(0)], ["Time", "12 months"], ["Pay now", money(0)], ["Credential", "None"]] },
           { id: "work", title: "Work", subtitle: "Start earning now", facts: [["Tuition", money(0)], ["Time", "Can start this month"], ["Pay now", "After a job is chosen"], ["Credential", "Not required"]] },
+          { id: "business", title: "Small business", subtitle: "Consulting", available: cash >= startup, facts: [["Startup cost", money(startup)], ["Cash on hand", money(cash)], ["Pay now", "Not a salary"], ["Monthly cost", money(BUSINESS.consulting.insurance) + " insurance"], ["Can start now", cash >= startup ? "Yes" : "No, cash is short"]] },
         ],
       };
     }
@@ -1615,10 +1637,11 @@
       const principal = round(offer.price - offer.down);
       const score = creditScore(state);
       const rate = score >= 720 ? 0.06 : score >= 640 ? 0.09 : 0.14;
+      const cash = round(state.checking + state.savings);
       const options = [
-        { id: "pay-cash", title: "Buy outright", subtitle: listing.make + " " + listing.model, facts: [["Due now", money(offer.price)], ["Payment", "None"], ["Ownership", "You own it"], ["Monthly cost", money(offer.monthly - offer.payment)], ["Cash on hand", money(state.checking + state.savings)]] },
-        { id: "pay-finance", title: "Finance", subtitle: listing.make + " " + listing.model, facts: [["Down payment", money(offer.down)], ["Loan amount", money(principal)], ["Rate", Math.round(rate * 1000) / 10 + "%"], ["Term", "5 years"], ["Loan payment", money(offer.payment) + " a month"], ["Total interest", money(round(offer.payment * 60 - principal))], ["Ownership cost", money(round(offer.down + offer.payment * 60))], ["Monthly cost", money(offer.monthly)]] },
-        { id: "pay-lease", title: "Lease", subtitle: listing.make + " " + listing.model, facts: [["Due now", money(lease)], ["Payment", money(lease) + " a month"], ["Term", "36 months"], ["Ownership", "You do not own it"], ["Monthly cost", money(lease + listing.insurance + offer.fuel + 25)]] },
+        { id: "pay-cash", title: "Buy outright", subtitle: listing.make + " " + listing.model, available: state.checking >= offer.price, facts: [["Due now", money(offer.price)], ["Payment", "None"], ["Ownership", "You own it"], ["Monthly cost", money(offer.monthly - offer.payment)], ["Checking", money(state.checking)], ["Can pay now", state.checking >= offer.price ? "Yes" : "No, checking is short"]] },
+        { id: "pay-finance", title: "Finance", subtitle: listing.make + " " + listing.model, available: cash >= offer.down, facts: [["Down payment", money(offer.down)], ["Loan amount", money(principal)], ["Rate", Math.round(rate * 1000) / 10 + "%"], ["Term", "5 years"], ["Loan payment", money(offer.payment) + " a month"], ["Total interest", money(round(offer.payment * 60 - principal))], ["Ownership cost", money(round(offer.down + offer.payment * 60))], ["Monthly cost", money(offer.monthly)], ["Can pay now", cash >= offer.down ? "Yes" : "No, cash is short"]] },
+        { id: "pay-lease", title: "Lease", subtitle: listing.make + " " + listing.model, available: state.checking >= lease, facts: [["Due now", money(lease)], ["Payment", money(lease) + " a month"], ["Term", "36 months"], ["Ownership", "You do not own it"], ["Monthly cost", money(lease + listing.insurance + offer.fuel + 25)], ["Can pay now", state.checking >= lease ? "Yes" : "No, checking is short"]] },
       ];
       return {
         kind: "car-pay",
@@ -1631,13 +1654,36 @@
       const current = state.housing;
       const options = [{
         id: "stay",
-        title: current.neighborhood,
-        subtitle: "Stay here",
+        title: "Rent alone",
+        subtitle: current.neighborhood,
         facts: [
           ["Rent", money(current.rent || 0)],
           ["Commute", (current.commute || 0) + " min"],
           ["Insurance", money(current.insurance || 0)],
           ["Monthly cost", money(homeMonthly(current))],
+          ["Privacy", "You live alone"],
+        ],
+      }, {
+        id: "roommates",
+        title: "Roommates",
+        subtitle: "Share a larger apartment",
+        facts: [
+          ["Your rent", money(round((current.rent || 0) * 0.55))],
+          ["Commute", (current.commute || 0) + " min"],
+          ["Insurance", money(round((current.insurance || 0) * 0.5))],
+          ["Monthly cost", money(round(homeMonthly(current) * 0.55))],
+          ["Privacy", "Shared rooms"],
+        ],
+      }, {
+        id: "family",
+        title: "Family",
+        subtitle: "Live with family",
+        facts: [
+          ["Rent", money(200)],
+          ["Commute", "34 min"],
+          ["Insurance", money(0)],
+          ["Monthly cost", money(240)],
+          ["Privacy", "Shared home"],
         ],
       }];
       const rentals = C.housing.filter((home) => home.location === state.location && home.rent && home.id !== current.id)
@@ -1687,12 +1733,24 @@
         }
       }
       const buyOption = options.find((option) => option.id.indexOf("buy-") === 0);
-      const shown = buyOption ? options.filter((option) => option.id === "stay" || option.id === (picks[0] && picks[0].id) || option.id === buyOption.id) : options.slice(0, 3);
+      const shown = options.filter((option) => option.id === "stay" || option.id === "roommates" || option.id === "family" || (buyOption && option.id === buyOption.id));
       return {
         kind: "home",
         title: "Where will you live?",
-        teach: "Staying avoids a deposit and moving cost. Renting keeps the upfront cost lower and does not build ownership. Buying uses a deposit and adds a mortgage, taxes, insurance, and maintenance. A lower monthly rent is not the same as a lower long-term cost." + buyNote + (buyOption ? "" : " Buying is listed only when the deposit and closing costs can be paid now.") + " Neither choice is always the better one.",
+        teach: "Renting alone keeps the space to yourself and costs more each month. Roommates split the rent and share the rooms. Living with family usually costs less and can mean a longer commute. Buying uses a deposit and adds a mortgage, taxes, insurance, and maintenance. A lower monthly rent is not the same as a lower long-term cost." + buyNote + (buyOption ? "" : " Buying is listed only when the deposit and closing costs can be paid now.") + " Neither choice is always the better one.",
         options: shown,
+      };
+    }
+    if (!state.flags.openingInsurance) {
+      return {
+        kind: "insurance",
+        title: "Which insurance?",
+        teach: "A higher premium costs more each month and usually comes with a lower deductible. The deductible is what you pay when a covered bill arrives. A cheaper policy is not always the lower cost after a repair. None of these is always the better policy.",
+        options: [
+          { id: "ins-basic", title: "Basic", subtitle: "Lower premium", facts: [["Premium", money(28) + " a month"], ["Deductible", money(800)], ["Monthly cost", money(28)]] },
+          { id: "ins-standard", title: "Standard", subtitle: "Middle premium", facts: [["Premium", money(62) + " a month"], ["Deductible", money(400)], ["Monthly cost", money(62)]] },
+          { id: "ins-full", title: "Fuller", subtitle: "Higher premium", facts: [["Premium", money(110) + " a month"], ["Deductible", money(150)], ["Monthly cost", money(110)]] },
+        ],
       };
     }
     if (!state.flags.openingJob && !state.job) {
@@ -1714,6 +1772,14 @@
           ],
         });
       });
+      if (state.flags.openingPath === "gap") {
+        options.unshift({
+          id: "keep-gap",
+          title: "Keep the gap year",
+          subtitle: "No school and no job yet",
+          facts: [["Pay", money(0) + " a month"], ["Hours", "Open time"], ["Tuition", money(0)], ["Commute", "None"]],
+        });
+      }
       if (state.education && state.education.enrolled) {
         options.unshift({
           id: "school-only",
@@ -1731,7 +1797,7 @@
         kind: "job",
         title: "Which work?",
         teach: "The cards differ in pay, hours, and whether the job is listed as steady or market. A steady listing is not a promise that the job lasts. Higher pay can come with a different schedule. The commute is the one from the home already chosen. Neither job is always the better one.",
-        options: options.slice(0, 3),
+        options: options.slice(0, 4),
       };
     }
     if (!state.flags.openingBudget && !state.flags.openingClosed) {
@@ -1783,7 +1849,9 @@
       food: costs.food,
       insurance,
       debt: costs.debt,
-      other: round(expenses - housingOnly - carCost - costs.food - insurance - costs.debt),
+      other: round(expenses - housingOnly - carCost - costs.food - insurance - costs.debt - costs.tuition - costs.family),
+      tuition: costs.tuition,
+      family: costs.family,
       moneyLeft: round(income - expenses),
       savings: state.savings,
       emergency: state.emergency,
@@ -1822,6 +1890,10 @@
     if (!decision) return { ok: false, message: "No opening decision is waiting." };
     const option = decision.options.find((item) => item.id === choiceId);
     if (!option) return { ok: false, message: "That option is not on this decision." };
+    if (option.available === false) {
+      state.flags.openingNotice = option.title + " cannot be paid with the cash on hand.";
+      return { ok: false, message: state.flags.openingNotice };
+    }
     state.flags.openingNotice = "";
     const before = {
       cash: round(state.checking + state.savings),
@@ -1834,13 +1906,31 @@
       if (choiceId === "work") {
         log(state, "Chose to start with work.");
         result = { ok: true, message: "No tuition started. A job can be chosen after the car and home." };
+      } else if (choiceId === "gap") {
+        state.flags.gapYear = 12;
+        log(state, "Chose a gap year.");
+        result = { ok: true, message: "No tuition and no pay started. Living costs still come due." };
+      } else if (choiceId === "business") {
+        result = startBusiness(state, "consulting");
+        if (!result.ok) {
+          state.flags.openingNotice = result.message;
+          return result;
+        }
+        result = { ok: true, message: "The consulting business started. Startup cash left the personal accounts. Revenue is not profit." };
       } else {
-        const program = choiceId === "college"
-          ? (C.programs.find((item) => item.kind === "community" && !item.admitGpa) || C.programs[0])
-          : (C.programs.find((item) => item.kind === "apprenticeship") || C.programs.find((item) => item.kind === "trade"));
+        const program = choiceId === "university"
+          ? (C.programs.find((item) => item.kind === "public") || C.programs[0])
+          : choiceId === "trade-school"
+            ? (C.programs.find((item) => item.kind === "trade" && !item.admitGpa) || C.programs.find((item) => item.kind === "trade"))
+            : choiceId === "college"
+              ? (C.programs.find((item) => item.kind === "community" && !item.admitGpa) || C.programs[0])
+              : (C.programs.find((item) => item.kind === "apprenticeship") || C.programs.find((item) => item.kind === "trade"));
+        const admit = program.admitGpa;
+        program.admitGpa = 0;
         result = enroll(state, program.id, false);
+        program.admitGpa = admit;
         if (!result.ok) return result;
-        result = { ok: true, message: choiceId === "college" ? "College started. Tuition is " + money(state.education.tuition) + " a month for " + state.education.left + " months." : "The apprenticeship started. The stipend is " + money(state.education.stipend || 0) + " a month for " + state.education.left + " months." };
+        result = { ok: true, message: state.education.name + " started. Tuition is " + money(state.education.tuition) + " a month for " + state.education.left + " months." + (state.education.stipend ? " The stipend is " + money(state.education.stipend) + " a month." : "") };
       }
     } else if (decision.kind === "car") {
       if (choiceId === "no-car") {
@@ -1865,6 +1955,30 @@
         state.flags.housingChoice = state.housing.neighborhood + " stay";
         log(state, "Stayed in " + state.housing.neighborhood + ".");
         result = { ok: true, message: "You stayed. No deposit or moving cost was paid." };
+      } else if (choiceId === "roommates") {
+        const current = state.housing;
+        state.housing = {
+          id: "roommate",
+          kind: "shared",
+          rent: round((current.rent || 0) * 0.55),
+          utilities: round((current.utilities || 0) * 0.55),
+          insurance: round((current.insurance || 0) * 0.5),
+          maintenance: 0,
+          tax: 0,
+          commute: current.commute || 28,
+          neighborhood: "Shared apartment",
+          location: state.location,
+        };
+        state.flags.openingHome = "roommates";
+        state.flags.housingChoice = "roommates";
+        log(state, "Moved in with roommates.");
+        result = { ok: true, message: "Your share of the rent is " + money(state.housing.rent) + " a month." };
+      } else if (choiceId === "family") {
+        state.housing = { id: "family-home", kind: "family", rent: 200, utilities: 40, insurance: 0, maintenance: 0, tax: 0, commute: 34, neighborhood: "Family home", location: state.location };
+        state.flags.openingHome = "family";
+        state.flags.housingChoice = "family";
+        log(state, "Moved in with family.");
+        result = { ok: true, message: "Family housing costs " + money(200) + " rent and " + money(40) + " utilities. The commute is 34 minutes." };
       } else if (choiceId.indexOf("buy-") === 0) {
         result = buyHome(state, choiceId.slice(4));
         if (!result.ok) return result;
@@ -1878,6 +1992,20 @@
         }
         state.flags.openingHome = choiceId;
       }
+    } else if (decision.kind === "insurance") {
+      const policies = {
+        "ins-basic": { name: "Basic", premium: 28, deductible: 800 },
+        "ins-standard": { name: "Standard", premium: 62, deductible: 400 },
+        "ins-full": { name: "Fuller", premium: 110, deductible: 150 },
+      };
+      state.policy = policies[choiceId];
+      state.flags.openingInsurance = choiceId;
+      log(state, "Chose the " + state.policy.name + " policy.");
+      result = { ok: true, message: state.policy.name + " costs " + money(state.policy.premium) + " a month. The deductible is " + money(state.policy.deductible) + "." };
+    } else if (choiceId === "keep-gap") {
+      state.flags.openingJob = "gap";
+      log(state, "Kept the gap year without a job.");
+      result = { ok: true, message: "The gap year continues. No job pay started." };
     } else if (choiceId === "school-only") {
       state.flags.openingJob = "school-only";
       log(state, "Kept the school schedule without a job.");
@@ -2139,7 +2267,7 @@
     root.LifeEngine = {
     finishLife, nextStep, lesson, openingDecision, chooseOpening, continueOpening, budgetSnapshot, adjustBudget, withdrawProgram, changeMajor, applyScholarship,
     refinanceMortgage, returnLease, retire, withdrawRetirement, payCard, resolveScenario,
-    MONTHS, money, round, createLife, advance, advanceMonth, resolveEvent,
+    MONTHS, money, moneyExact, round, createLife, advance, advanceMonth, resolveEvent,
     applyProgram, startInterview, answerInterview, negotiate, acceptOffer, quitJob,
     buyVehicle, sellVehicle, rentHome, buyHome, sellHome, extraMortgage, transfer,
     invest, sellInvest, contributeRetirement, startBusiness, businessAction, relationshipAction,

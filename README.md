@@ -12,7 +12,7 @@ Washington starts use no state income tax. Federal tax, payroll tax, and sales t
 python3 -m http.server 8000
 ```
 
-Open the page and start a new life. The first screens are side-by-side decisions: a starting path, a car and how to pay for it, a home, a job, and a monthly budget. Pick one card, read what that choice changed, then take the next decision. The dashboard stays available for looking things up. After those choices, a repair choice and a raise use the path, car, housing, job, savings, insurance, and commute already chosen. A waiting decision pauses the calendar.
+Open the page and start a new life. The first screens are side-by-side decisions: a starting path, a car and how to pay for it, a home, insurance, a job, and a monthly budget. Pick one card, read what that choice changed, then take the next decision. The dashboard stays available for looking things up. After those choices, a repair choice sits side by side with its costs, and a raise can follow. The repair cost uses the deductible, savings, and the earlier choices. A waiting decision pauses the calendar.
 
 Saves use three local slots.
 

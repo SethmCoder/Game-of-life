@@ -52,7 +52,8 @@ input, select { padding: 0.45rem 0.6rem; border-radius: 10px; border: 1px solid 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.6rem; }
 .stat b { display: block; font-size: 1.15rem; }
 .grid-2 { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 0.8rem; }
-.pair { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem; }
+.choice-card.unavailable { opacity: 0.78; }
 .choice-card { background: white; border: 1px solid var(--line); border-radius: 16px; padding: 1rem; display: grid; gap: 0.45rem; align-content: start; }
 .choice-card h3 { margin: 0; }
 .choice-card dl { margin: 0; display: grid; gap: 0.35rem; }

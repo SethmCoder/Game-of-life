@@ -80,10 +80,10 @@
     titleScreen.hidden = true;
     createScreen.hidden = true;
     gameScreen.hidden = false;
-    view = E.openingDecision(state) || state.openingResult ? "Decision" : "Overview";
+    view = E.openingDecision(state) || state.openingResult || (state.pendingScenario && state.pendingScenario.choices) ? "Decision" : "Overview";
     renderNav();
     render();
-    if (state.pendingScenario) showScenario();
+    if (state.pendingScenario && !state.pendingScenario.choices) showScenario();
     else if (state.pending) showEvent();
     if (state.ended) showReport();
   }
@@ -102,7 +102,7 @@
     if (!state) return;
     document.getElementById("who").textContent = state.name + " · " + (state.job ? state.job.title : "No job") + " · " + E.locOf(state).name;
     document.getElementById("when").textContent = "Age " + state.age + " · " + E.MONTHS[state.month - 1] + " " + state.year + " · " + E.season(state.month) + " · " + E.stage(state.age);
-    const opening = view === "Decision" && !state.flags.openingClosed;
+    const opening = view === "Decision" && (!state.flags.openingClosed || (state.pendingScenario && state.pendingScenario.choices));
     gameScreen.classList.toggle("deciding", opening);
     renderNav();
     viewEl.innerHTML = "";
@@ -145,6 +145,11 @@
       return;
     }
     if (step.action === "scenario") {
+      if (state.pendingScenario && state.pendingScenario.choices) {
+        view = "Decision";
+        render();
+        return;
+      }
       showScenario();
       return;
     }
@@ -176,9 +181,14 @@
   function drawBudget(opening) {
     const budget = E.budgetSnapshot(state);
     const stats = UI.el("<div class='stats'></div>");
-    [["Take-home pay", budget.takeHome], ["Housing", budget.housing], ["Car", budget.car], ["Food", budget.food], ["Insurance", budget.insurance], ["Debt", budget.debt], ["Money left", budget.moneyLeft], ["Savings", budget.savings]].forEach((row) => {
-      stats.appendChild(stat(row[0], E.money(row[1])));
+    const lines = [["Take-home pay", budget.takeHome], ["Housing", budget.housing], ["Car", budget.car], ["Food", budget.food], ["Insurance", budget.insurance], ["Debt", budget.debt], ["Other spending", budget.other], ["Money left", budget.moneyLeft], ["Savings", budget.savings]];
+    if (budget.tuition) lines.splice(6, 0, ["Tuition", budget.tuition]);
+    if (budget.family) lines.splice(6, 0, ["Family", budget.family]);
+    lines.forEach((row) => {
+      stats.appendChild(stat(row[0], E.moneyExact(row[1])));
     });
+    const spent = budget.housing + budget.car + budget.food + budget.insurance + budget.debt + budget.other + (budget.tuition || 0) + (budget.family || 0);
+    viewEl.appendChild(UI.el("<p>Take-home " + E.moneyExact(budget.takeHome) + " minus the costs above, " + E.moneyExact(spent) + ", leaves " + E.moneyExact(budget.moneyLeft) + ".</p>"));
     viewEl.appendChild(stats);
     viewEl.appendChild(UI.button("Spend less on food", () => { apply(E.adjustBudget(state, "food-down")); view = "Decision"; render(); }));
     viewEl.appendChild(UI.button("Spend more on food", () => { apply(E.adjustBudget(state, "food-up")); view = "Decision"; render(); }, true));
@@ -202,6 +212,39 @@
         view = "Decision";
         render();
       }));
+      return;
+    }
+    if (state.pendingScenario && state.pendingScenario.choices) {
+      const scenario = state.pendingScenario;
+      viewEl.appendChild(UI.el("<p class='eyebrow'>Decision</p>"));
+      const heading = UI.el("<h2></h2>");
+      heading.textContent = scenario.title;
+      viewEl.appendChild(heading);
+      const teach = UI.el("<p class='muted'></p>");
+      teach.textContent = scenario.description;
+      viewEl.appendChild(teach);
+      const pair = UI.el("<div class='pair'></div>");
+      scenario.choices.forEach((choice) => {
+        const card = UI.el("<article class='choice-card'><h3></h3><p class='muted'></p><dl></dl></article>");
+        card.querySelector("h3").textContent = choice.label;
+        card.querySelector(".muted").textContent = choice.id === "delay" ? "Pay less now and accept more risk" : choice.id === "replace" ? "Pay more now and replace the car" : "Pay the repair and keep the car";
+        [["Bill", choice.bill], ["Deductible", choice.id === "delay" || !state.policy ? null : state.policy.deductible], ["Cost now", choice.cost]].forEach((fact) => {
+          if (fact[1] == null) return;
+          const row = UI.el("<div><dt></dt><dd></dd></div>");
+          row.querySelector("dt").textContent = fact[0];
+          row.querySelector("dd").textContent = E.money(fact[1]);
+          card.querySelector("dl").appendChild(row);
+        });
+        card.appendChild(UI.button("Choose " + choice.label, () => {
+          const result = E.resolveScenario(state, choice.id);
+          apply(result);
+          view = "Decision";
+          render();
+          if (result && result.result) showScenarioResult(result.result);
+        }));
+        pair.appendChild(card);
+      });
+      viewEl.appendChild(pair);
       return;
     }
     const decision = E.openingDecision(state);
@@ -239,6 +282,7 @@
     const pair = UI.el("<div class='pair'></div>");
     decision.options.forEach((option) => {
       const card = UI.el("<article class='choice-card'><h3></h3><p class='muted'></p><dl></dl></article>");
+      if (option.available === false) card.classList.add("unavailable");
       card.querySelector("h3").textContent = option.title;
       card.querySelector(".muted").textContent = option.subtitle;
       option.facts.forEach((fact) => {
@@ -247,12 +291,16 @@
         row.querySelector("dd").textContent = fact[1];
         card.querySelector("dl").appendChild(row);
       });
-      card.appendChild(UI.button("Choose " + option.title, () => {
-        const result = E.chooseOpening(state, option.id);
-        apply(result);
-        view = "Decision";
-        render();
-      }));
+      if (option.available === false) {
+        card.appendChild(UI.el("<p>This cannot be paid with the cash on hand.</p>"));
+      } else {
+        card.appendChild(UI.button("Choose " + option.title, () => {
+          const result = E.chooseOpening(state, option.id);
+          apply(result);
+          view = "Decision";
+          render();
+        }));
+      }
       pair.appendChild(card);
     });
     viewEl.appendChild(pair);
@@ -518,7 +566,10 @@
     render();
     if (state.interview) showInterview();
     else if (state.lesson && state.lesson.after) showLesson(state.lesson, true);
-    else if (state.pendingScenario) showScenario();
+    else if (state.pendingScenario && state.pendingScenario.choices) {
+      view = "Decision";
+      render();
+    } else if (state.pendingScenario) showScenario();
     else if (state.pending) showEvent();
     else if (state.ended) showReport();
   }

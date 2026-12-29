@@ -256,7 +256,7 @@
         if (scenario.id === "card-choice") {
           facts.length = 0;
           card.querySelector(".muted").textContent = choice.id === "pay-full" ? "Clear the balance now" : choice.id === "pay-min" ? "Pay less now and leave a balance" : "Pay nothing now";
-          facts.push(["Pay now", E.money(choice.payNow)], ["Balance left", E.money(choice.balanceLeft)], ["Interest if the balance stays", E.money(choice.interest)]);
+          facts.push(["Pay now", E.money(choice.payNow)], ["Balance left", E.money(choice.balanceLeft)], ["Interest if the balance stays", E.moneyExact(choice.interest)]);
         } else if (scenario.id === "invest-choice") {
           facts.length = 0;
           card.querySelector(".muted").textContent = choice.note;

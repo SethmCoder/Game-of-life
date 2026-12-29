@@ -1570,14 +1570,19 @@
 
   function cardChoiceScenario(state) {
     if (!state.card) state.card = { balance: 0, limit: 1500, apr: 0.22 };
-    if (!(state.card.balance > 0)) state.card.balance = 600;
+    if (!(state.card.balance > 0)) {
+      state.card.balance = 600;
+      state.card.charged = "groceries and a household bill";
+    } else if (!state.card.charged) {
+      state.card.charged = "the earlier charges already on the card";
+    }
     state.flags.hadCard = true;
     const balance = state.card.balance;
     const minimum = cardMinimum(state);
     return {
       id: "card-choice",
       title: "Credit card payment",
-      description: "A card balance is due. Pay it in full, pay only the minimum, or keep the cash. A balance that stays is charged interest. Paying in full is not the only allowed choice.",
+      description: "The " + money(balance) + " balance came from " + state.card.charged + " charged to the card. Pay it in full, pay only the minimum, or keep the cash. A larger unpaid balance is charged more interest. Paying in full is not the only allowed choice.",
       choices: [
         { id: "pay-full", label: "Pay in full", payNow: balance, balanceLeft: 0, interest: 0 },
         { id: "pay-min", label: "Pay the minimum", payNow: minimum, balanceLeft: round(balance - minimum), interest: cardInterest(state, balance - minimum) },
@@ -1603,7 +1608,7 @@
     const because = [
       choice === "pay-full" ? "Paying in full was chosen." : choice === "pay-min" ? "Paying only the minimum left a balance." : "Keeping the cash left the card balance unpaid.",
       pay < quote.payNow ? "Cash on hand covered " + money(pay) + " of the " + money(quote.payNow) + " payment." : "The payment was " + money(pay) + ".",
-      "The card balance is now " + money(state.card.balance) + ". Interest if that balance stays is " + money(cardInterest(state, state.card.balance)) + " next month.",
+      "The card balance is now " + money(state.card.balance) + ". Interest if that balance stays is " + moneyExact(cardInterest(state, state.card.balance)) + " next month.",
       "Paying less now keeps cash and costs more later if the balance stays. Neither choice is always better.",
     ];
     return {
@@ -2008,18 +2013,19 @@
     }
     if (!state.flags.openingInsurance) {
       const steps = [
-        { key: "car", title: "Car insurance", cover: "Car", premium: 62, deductible: 400, bill: "a car repair" },
-        { key: "health", title: "Health insurance", cover: "Health", premium: 47, deductible: 250, bill: "a health bill" },
-        { key: "home", title: "Home insurance", cover: "Home", premium: 22, deductible: 500, bill: "a home bill" },
+        { key: "car", title: "Car insurance", cover: "Car", bill: "a car repair", basic: { premium: 28, deductible: 800 }, full: { premium: 110, deductible: 150 } },
+        { key: "health", title: "Health insurance", cover: "Health", bill: "a health bill", basic: { premium: 32, deductible: 600 }, full: { premium: 78, deductible: 150 } },
+        { key: "home", title: "Home insurance", cover: "Home", bill: "a home bill", basic: { premium: 14, deductible: 1000 }, full: { premium: 36, deductible: 250 } },
       ];
       const step = steps.find((item) => !state.flags["openingCover" + item.key]) || steps[0];
       return {
         kind: "insurance",
         cover: step.key,
         title: step.title,
-        teach: "Car, health, and home are separate needs. Choose this policy or decline it. Choosing one policy does not remove the others. The premium is the monthly price. The deductible is what you pay when this policy covers " + step.bill + ". A later bill uses the matching policy.",
+        teach: "Car, health, and home are separate needs. For this need, compare a cheaper policy with a higher deductible and a fuller policy with a lower deductible, or decline coverage. Choosing one need does not remove the others. The premium is the monthly price. The deductible is what you pay when this policy covers " + step.bill + ". A later bill uses the matching policy. The cheaper policy is not always the lower cost.",
         options: [
-          { id: "ins-" + step.key, title: step.title, subtitle: "Covers " + step.cover.toLowerCase(), facts: [["Policy", step.cover], ["Premium", money(step.premium) + " a month"], ["Deductible", money(step.deductible)], ["Monthly cost", money(step.premium)]] },
+          { id: step.key + "-basic", title: "Cheaper " + step.cover.toLowerCase() + " policy", subtitle: "Lower premium, higher deductible", facts: [["Policy", step.cover], ["Premium", money(step.basic.premium) + " a month"], ["Deductible", money(step.basic.deductible)], ["Monthly cost", money(step.basic.premium)]] },
+          { id: step.key + "-full", title: "Fuller " + step.cover.toLowerCase() + " policy", subtitle: "Higher premium, lower deductible", facts: [["Policy", step.cover], ["Premium", money(step.full.premium) + " a month"], ["Deductible", money(step.full.deductible)], ["Monthly cost", money(step.full.premium)]] },
           { id: "decline-" + step.key, title: "No " + step.title.toLowerCase(), subtitle: "No coverage for this need", facts: [["Policy", step.cover], ["Premium", money(0) + " a month"], ["Deductible", "No coverage"], ["Monthly cost", money(0)]] },
         ],
       };
@@ -2266,19 +2272,22 @@
       }
     } else if (decision.kind === "insurance") {
       const policies = {
-        car: { name: "Car insurance", kind: "car", premium: 62, deductible: 400 },
-        health: { name: "Health insurance", kind: "health", premium: 47, deductible: 250 },
-        home: { name: "Home insurance", kind: "home", premium: 22, deductible: 500 },
+        "car-basic": { name: "Cheaper car policy", kind: "car", premium: 28, deductible: 800 },
+        "car-full": { name: "Fuller car policy", kind: "car", premium: 110, deductible: 150 },
+        "health-basic": { name: "Cheaper health policy", kind: "health", premium: 32, deductible: 600 },
+        "health-full": { name: "Fuller health policy", kind: "health", premium: 78, deductible: 150 },
+        "home-basic": { name: "Cheaper home policy", kind: "home", premium: 14, deductible: 1000 },
+        "home-full": { name: "Fuller home policy", kind: "home", premium: 36, deductible: 250 },
       };
       const kind = decision.cover;
-      if (!kind || (choiceId !== "ins-" + kind && choiceId !== "decline-" + kind)) return { ok: false, message: "Choose or decline this policy." };
+      if (!kind || (choiceId !== kind + "-basic" && choiceId !== kind + "-full" && choiceId !== "decline-" + kind)) return { ok: false, message: "Choose a policy or decline this coverage." };
       state.policies = state.policies || { car: null, health: null, home: null };
       if (choiceId.indexOf("decline-") === 0) {
-        state.policies[kind] = { name: policies[kind].name, kind, declined: true, premium: 0, deductible: null };
-        result = { ok: true, message: policies[kind].name + " was declined. The other policies are decided separately." };
+        state.policies[kind] = { name: kind + " insurance", kind, declined: true, premium: 0, deductible: null };
+        result = { ok: true, message: kind.charAt(0).toUpperCase() + kind.slice(1) + " insurance was declined. The other policies are decided separately." };
       } else {
-        state.policies[kind] = policies[kind];
-        result = { ok: true, message: policies[kind].name + " costs " + money(policies[kind].premium) + " a month. The deductible is " + money(policies[kind].deductible) + ". The other policies are decided separately." };
+        state.policies[kind] = policies[choiceId];
+        result = { ok: true, message: policies[choiceId].name + " costs " + money(policies[choiceId].premium) + " a month. The deductible is " + money(policies[choiceId].deductible) + ". The other policies are decided separately." };
       }
       state.policy = policyOf(state, "car");
       state.flags["openingCover" + kind] = choiceId;

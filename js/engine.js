@@ -1155,6 +1155,8 @@
     if (state.checking >= salesTax) state.checking = round(state.checking - salesTax);
 
     payDebt(state);
+    applyYearPlan(state);
+
     if (state.flags.lease) {
       if (state.checking >= state.flags.lease.payment) state.checking = round(state.checking - state.flags.lease.payment);
       else {
@@ -1257,6 +1259,9 @@
 
     const later = startLaterScenarios(state);
     if (later) return later;
+
+    const years = startYearChoices(state);
+    if (years) return years;
 
     const event = pickEvent(state);
     if (event) {
@@ -1834,6 +1839,15 @@
     if (pending.id === "family-choice" && choiceId && ["stay-household", "partner", "child"].indexOf(choiceId) < 0) {
       return { ok: false, message: "Choose to stay, share costs, or take on a child." };
     }
+    if (pending.id === "rent-buy" && choiceId && pending.choices.every((choice) => choice.id !== choiceId)) {
+      return { ok: false, message: "Choose one housing path." };
+    }
+    if (pending.id === "retire-plan" && choiceId && ["keep-savings", "save-more", "invest-more"].indexOf(choiceId) < 0) {
+      return { ok: false, message: "Choose current savings, save more, or invest more." };
+    }
+    if (pending.id === "work-again" && choiceId && pending.choices.every((choice) => choice.id !== choiceId)) {
+      return { ok: false, message: "Choose a job or keep looking." };
+    }
     let result;
     if (pending.id === "card-choice") result = payCardChoice(state, choiceId || "pay-min");
     else if (pending.id === "invest-choice") result = investChoiceResult(state, choiceId || "leave-savings");
@@ -1843,6 +1857,9 @@
     else if (pending.id === "home-repair") result = billResult(state, "home", choiceId || "pay");
     else if (pending.id === "career-choice") result = careerResult(state, choiceId || "keep-job");
     else if (pending.id === "family-choice") result = familyResult(state, choiceId || "stay-household");
+    else if (pending.id === "rent-buy") result = rentBuyResult(state, choiceId || pending.choices[0].id);
+    else if (pending.id === "retire-plan") result = retirePlanResult(state, choiceId || "keep-savings");
+    else if (pending.id === "work-again") result = workAgainResult(state, choiceId || pending.choices[0].id);
     else result = opportunityScenario(state);
     state.scenarioResults = state.scenarioResults || [];
     state.scenarioResults.push(result);
@@ -1889,8 +1906,196 @@
       state.pendingScenario = familyPending(state);
       return { ok: true, message: result.summary, result, next: true };
     }
+    if (pending.id === "family-choice") {
+      state.flags.scenariosDone = true;
+      return { ok: true, message: result.summary, result, next: false };
+    }
+    if (pending.id === "rent-buy") {
+      state.flags.rentBuyDone = true;
+      return { ok: true, message: result.summary, result, next: false };
+    }
+    if (pending.id === "retire-plan") {
+      state.flags.retirePlanDone = true;
+      return { ok: true, message: result.summary, result, next: false };
+    }
+    if (pending.id === "work-again") {
+      return { ok: true, message: result.summary, result, next: false };
+    }
     state.flags.scenariosDone = true;
     return { ok: true, message: result.summary, result, next: false };
+  }
+
+  function startYearChoices(state) {
+    if (state.pendingScenario || !state.flags.scenariosDone) return null;
+    if (!state.job && !state.flags.retired && (state.flags.jobSearchMonth == null || state.monthsLived - state.flags.jobSearchMonth >= 6)) {
+      state.pendingScenario = workAgainPending(state);
+      return { ok: true, paused: true, message: state.pendingScenario.title };
+    }
+    if (!state.flags.rentBuyDone && state.age >= 22) {
+      state.pendingScenario = rentBuyPending(state);
+      return { ok: true, paused: true, message: state.pendingScenario.title };
+    }
+    if (state.flags.rentBuyDone && !state.flags.retirePlanDone && state.age >= 60) {
+      state.pendingScenario = retirePlanPending(state);
+      return { ok: true, paused: true, message: state.pendingScenario.title };
+    }
+    return null;
+  }
+
+  function saleListing(state) {
+    const homes = C.housing.filter((home) => home.price && home.location === state.location);
+    return homes.sort((a, b) => a.price - b.price)[0] || C.housing.find((home) => home.price);
+  }
+
+  function rentBuyPending(state) {
+    const years = 5;
+    const months = years * 12;
+    const rentNow = state.housing ? (state.housing.rent || 0) : 0;
+    const rentMonthly = state.flags.sharedCosts ? round(rentNow * 0.7) : rentNow;
+    const rentTotal = round(rentMonthly * months);
+    if (state.ownedHome) {
+      const ownMonthly = round((state.housing.mortgage || 0) + (state.housing.tax || 0) + (state.housing.insurance || 0) + (state.housing.maintenance || 0) + (state.housing.utilities || 0));
+      const ownTotal = round(ownMonthly * months);
+      return {
+        id: "rent-buy",
+        title: "Rent or keep the home?",
+        description: "Compare five years of keeping this home with five years of selling and renting. The home total includes the mortgage. Buying or keeping a home is not always better.",
+        choices: [
+          { id: "keep-home", label: "Keep this home", monthly: ownMonthly, years, total: ownTotal, mortgage: state.housing.mortgage || 0, note: "The mortgage, tax, insurance, and upkeep continue." },
+          { id: "sell-rent", label: "Sell and rent", monthly: rentMonthly || 980, years, total: round((rentMonthly || 980) * months), mortgage: 0, note: "Selling ends the mortgage. Renting is not always cheaper." },
+        ],
+      };
+    }
+    const listing = saleListing(state);
+    const offer = listing ? mortgageOffers(state, listing.id)[0] : null;
+    const buyMonthly = offer ? round(offer.payment + listing.utilities + listing.insurance + listing.maintenance + (offer.price * listing.taxRate / 12)) : 0;
+    const buyTotal = offer ? round(offer.due + buyMonthly * months) : 0;
+    return {
+      id: "rent-buy",
+      title: "Rent or buy?",
+      description: "Compare five years of renting with five years of buying, including the mortgage. Buying is not always better.",
+      homeId: listing ? listing.id : null,
+      choices: [
+        { id: "keep-rent", label: "Keep renting", monthly: rentMonthly, years, total: rentTotal, mortgage: 0, note: "Rent continues. The five-year total is the rent paid." },
+        { id: "buy-home", label: "Buy a home", monthly: buyMonthly, years, total: buyTotal, mortgage: offer ? offer.payment : 0, down: offer ? offer.due : 0, note: "The five-year total includes the down payment, closing costs, and the mortgage. Buying is not always better." },
+      ],
+    };
+  }
+
+  function rentBuyResult(state, choice) {
+    const pending = rentBuyPending(state);
+    const picked = pending.choices.find((item) => item.id === choice) || pending.choices[0];
+    const before = state.checking + state.savings;
+    const because = ["Five-year rent total " + money(pending.choices[0].total) + ". Five-year buy or keep total " + money(pending.choices[1].total) + ", including the mortgage where one applies.", "Buying is not always better."];
+    state.flags.housingYears = picked.id;
+    if (picked.id === "buy-home") {
+      const bought = buyHome(state, pending.homeId, "mortgage-30");
+      if (bought.ok) because.push("The home was bought. The down payment and closing costs left checking and savings, and the mortgage payment is " + money(state.housing.mortgage) + " a month.");
+      else because.push(bought.message + " Renting continued.");
+    } else if (picked.id === "sell-rent") {
+      const sold = sellHome(state);
+      because.push(sold.ok ? sold.message : sold.message);
+    } else if (picked.id === "keep-home") {
+      because.push("The home stayed. The mortgage continues.");
+    } else {
+      because.push("Renting continued at " + money(picked.monthly) + " a month.");
+    }
+    return {
+      title: pending.title,
+      kind: "housing",
+      choice: picked.id,
+      cashChange: round((state.checking + state.savings) - before),
+      stressChange: 0,
+      because,
+      summary: "Housing years: " + picked.label + ". " + because.join(" "),
+    };
+  }
+
+  function retirePlanPending(state) {
+    return {
+      id: "retire-plan",
+      title: "Retirement planning",
+      description: "Before the end, choose how to handle money each month. Keep the current savings, save more each month, or invest more. Investing can fall. None of these is always the better choice.",
+      choices: [
+        { id: "keep-savings", label: "Keep the current savings", monthly: 0, note: "No extra monthly amount is set aside." },
+        { id: "save-more", label: "Save more each month", monthly: 150, note: "Each month, $150 moves from checking to savings when the cash is there." },
+        { id: "invest-more", label: "Invest more", monthly: 150, note: "Each month, $150 goes into a broad fund. The fund can fall." },
+      ],
+    };
+  }
+
+  function retirePlanResult(state, choice) {
+    const pending = retirePlanPending(state);
+    const picked = pending.choices.find((item) => item.id === choice) || pending.choices[0];
+    state.flags.retirePlan = picked.id;
+    state.flags.extraSave = picked.id === "save-more" ? 150 : 0;
+    state.flags.extraInvest = picked.id === "invest-more" ? 150 : 0;
+    const because = [
+      picked.id === "keep-savings" ? "No extra monthly amount was set aside." : picked.label + " sets aside " + money(picked.monthly) + " each month.",
+      picked.id === "invest-more" ? "A fund can fall. A higher amount invested is not a guaranteed gain." : "The monthly cost is " + money(picked.monthly) + ".",
+    ];
+    return {
+      title: "Retirement planning",
+      kind: "retirement",
+      choice: picked.id,
+      cashChange: 0,
+      stressChange: 0,
+      because,
+      summary: "Retirement planning: " + picked.label + ". " + because.join(" "),
+    };
+  }
+
+  function workAgainPending(state) {
+    const listings = C.jobs.filter((job) => job.location === state.location && job.education === "none" && job.experience === 0).slice(0, 2);
+    const choices = listings.map((listing) => {
+      const pay = Math.round((listing.salaryMin + listing.salaryMax) / 2);
+      return { id: listing.id, label: listing.title, pay, hours: listing.hours, employer: listing.employer, note: "Pay is not guaranteed to rise later." };
+    });
+    choices.push({ id: "keep-looking", label: "Keep looking", pay: 0, hours: 0, employer: "No job yet", note: "No wages start. The search can come back later." });
+    return {
+      id: "work-again",
+      title: "Work after the job ended",
+      description: "The job ended. Compare a new job with keeping the search open. A listed pay is not a promise of later raises.",
+      choices,
+    };
+  }
+
+  function workAgainResult(state, choice) {
+    const pending = workAgainPending(state);
+    const picked = pending.choices.find((item) => item.id === choice) || pending.choices[0];
+    const because = [];
+    if (picked.id === "keep-looking") {
+      state.flags.jobSearchMonth = state.monthsLived;
+      because.push("The search stayed open. No wages started.");
+    } else {
+      const listing = C.jobs.find((job) => job.id === picked.id);
+      hire(state, listing, picked.pay, false);
+      state.flags.jobSearchMonth = null;
+      because.push("Started as " + listing.title + " at " + money(picked.pay) + " a month and " + listing.hours + " hours a week.");
+    }
+    return {
+      title: "Work after the job ended",
+      kind: "career",
+      choice: picked.id,
+      cashChange: 0,
+      stressChange: 0,
+      because,
+      summary: "Work choice: " + picked.label + ". " + because.join(" "),
+    };
+  }
+
+  function applyYearPlan(state) {
+    if (state.flags.extraSave) {
+      const move = Math.min(state.flags.extraSave, state.checking);
+      if (move > 0) {
+        state.checking = round(state.checking - move);
+        state.savings = round(state.savings + move);
+      }
+    }
+    if (state.flags.extraInvest) {
+      const amount = Math.min(state.flags.extraInvest, state.checking);
+      if (amount > 0) invest(state, "index", amount);
+    }
   }
 
   function homeEquity(state) {
@@ -1910,7 +2115,14 @@
     if (state.flags.familyChoice === "partner") lines.push("Household: shared costs with a partner.");
     else if (state.flags.familyChoice === "child") lines.push("Household: took on a child.");
     else if (state.flags.familyChoice === "stay-household") lines.push("Household: stayed as it was.");
-    return lines.slice(0, 5);
+    if (state.flags.housingYears === "buy-home") lines.push("Later housing: bought a home. Buying was not treated as always better.");
+    else if (state.flags.housingYears === "keep-rent") lines.push("Later housing: kept renting.");
+    else if (state.flags.housingYears === "keep-home") lines.push("Later housing: kept the home.");
+    else if (state.flags.housingYears === "sell-rent") lines.push("Later housing: sold and rented.");
+    if (state.flags.retirePlan === "save-more") lines.push("Retirement planning: saved more each month.");
+    else if (state.flags.retirePlan === "invest-more") lines.push("Retirement planning: invested more each month.");
+    else if (state.flags.retirePlan === "keep-savings") lines.push("Retirement planning: kept the current savings.");
+    return lines.slice(0, 8);
   }
 
   function hasQualification(state) {

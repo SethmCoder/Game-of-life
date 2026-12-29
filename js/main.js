@@ -104,7 +104,7 @@
     if (state.pendingScenario) return state.pendingScenario.title;
     const decision = E.openingDecision(state);
     if (decision) return decision.title;
-    return state.flags.scenariosDone ? "The later choices are in place" : "The first choices are in place";
+    return state.flags.scenariosDone ? "The next years" : "The first choices are in place";
   }
 
   function render() {
@@ -284,6 +284,29 @@
           card.insertBefore(art, card.firstChild);
           card.querySelector(".muted").textContent = choice.note;
           facts.push(["Pay", E.money(choice.pay) + " a month"], ["Hours", choice.hours + " a week"], ["Training cost", E.money(choice.training)], ["Qualification", choice.qualification]);
+        } else if (scenario.id === "rent-buy") {
+          facts.length = 0;
+          const art = UI.el("<div class='choice-art'></div>");
+          art.innerHTML = UI.picture(choice.id === "buy-home" || choice.id === "keep-home" ? "house" : "alone");
+          card.insertBefore(art, card.firstChild);
+          card.querySelector(".muted").textContent = choice.note;
+          facts.push(["Monthly cost", E.money(choice.monthly)], ["Years compared", String(choice.years)], ["Total cost", E.money(choice.total)]);
+          if (choice.mortgage) facts.push(["Mortgage", E.money(choice.mortgage) + " a month"]);
+          if (choice.down) facts.push(["Down payment and closing", E.money(choice.down)]);
+        } else if (scenario.id === "retire-plan") {
+          facts.length = 0;
+          const art = UI.el("<div class='choice-art'></div>");
+          art.innerHTML = UI.picture(choice.id === "invest-more" ? "career" : choice.id === "save-more" ? "office" : "family");
+          card.insertBefore(art, card.firstChild);
+          card.querySelector(".muted").textContent = choice.note;
+          facts.push(["Monthly cost", E.money(choice.monthly)]);
+        } else if (scenario.id === "work-again") {
+          facts.length = 0;
+          const art = UI.el("<div class='choice-art'></div>");
+          art.innerHTML = UI.picture(choice.id === "keep-looking" ? "career" : "office");
+          card.insertBefore(art, card.firstChild);
+          card.querySelector(".muted").textContent = choice.note;
+          facts.push(["Pay", E.money(choice.pay) + " a month"], ["Hours", choice.hours + " a week"], ["Employer", choice.employer]);
         } else if (scenario.id === "family-choice") {
           facts.length = 0;
           const art = UI.el("<div class='choice-art'></div>");
@@ -322,8 +345,8 @@
     const decision = E.openingDecision(state);
     if (!decision) {
       viewEl.appendChild(UI.el("<p class='eyebrow'>Next step</p>"));
-      viewEl.appendChild(UI.el("<h2>" + (state.flags.scenariosDone ? "The later choices are in place" : "The first choices are in place") + "</h2>"));
-      viewEl.appendChild(UI.el("<p>The next step is to live a month. A repair choice or a job choice can follow, and the result uses the path, car, home, job, and budget already chosen.</p>"));
+      viewEl.appendChild(UI.el("<h2>" + (state.flags.scenariosDone ? "The next years" : "The first choices are in place") + "</h2>"));
+      viewEl.appendChild(UI.el("<p>" + (state.flags.scenariosDone ? "Live the next months. The age rises, and later choices appear as years go by." : "The next step is to live a month. A repair choice or a job choice can follow, and the result uses the path, car, home, job, and budget already chosen.") + "</p>"));
       viewEl.appendChild(UI.button("Live the next month", () => advance(1)));
       viewEl.appendChild(UI.button("Look things up", () => { view = "Overview"; render(); }, true));
       return;
@@ -785,6 +808,7 @@
     const report = state.report;
     viewEl.appendChild(UI.el("<p class='eyebrow'>Retirement report</p>"));
     viewEl.appendChild(UI.el("<h2>How this life ended</h2>"));
+    viewEl.appendChild(UI.el("<p>Age reached: " + report.age + ".</p>"));
     viewEl.appendChild(UI.el("<p class='muted'>" + report.note + "</p>"));
     const strip = UI.el("<div class='money-strip'></div>");
     [["Savings", report.savings], ["Investments", report.investments], ["Home equity", report.homeEquity], ["Debt", report.debt], ["Monthly costs", report.monthlyCosts], ["Net worth", report.netWorth]].forEach((row) => {

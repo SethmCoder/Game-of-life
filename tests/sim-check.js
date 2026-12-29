@@ -253,7 +253,7 @@ assert(E.businessAction(shop, "loan").ok && shop.business.loan > 0, "a business 
 
 const longLife = E.createLife({ name: "Pat", scenario: "career", location: "spokane" });
 let guardLife = 0;
-while (!longLife.ended && longLife.age < 70 && guardLife < 800) {
+while (!longLife.ended && longLife.age < 70 && guardLife < 1200) {
   if (longLife.pendingScenario) E.resolveScenario(longLife);
   else if (longLife.pending) E.resolveEvent(longLife, 0);
   else E.advanceMonth(longLife);
@@ -502,6 +502,63 @@ assert(childLife.children === 1 && E.expenseTotal(childLife) === childShown.mont
 assert(longLife.report.savings != null && longLife.report.investments != null && longLife.report.homeEquity != null && longLife.report.monthlyCosts != null, "the retirement report records savings, investments, home equity, and monthly costs");
 assert(longLife.report.debt != null && longLife.report.note.indexOf("does not score") >= 0, "the retirement report includes remaining debt and does not score the life only by money");
 assert(longLife.report.earlierChoices.some((line) => line.indexOf("Career:") === 0) && longLife.report.earlierChoices.some((line) => line.indexOf("Household:") === 0), "the retirement report names earlier career and household choices");
+assert(longLife.report.age === longLife.age && longLife.report.age > 18, "the retirement report uses the age the life actually reached");
+
+function liveUntil(life, ready) {
+  let guard = 0;
+  while (!life.ended && !ready(life) && guard < 800) {
+    if (life.pendingScenario) {
+      E.resolveScenario(life);
+      E.continueScenarioResult(life);
+    } else if (life.pending) E.resolveEvent(life, 0);
+    else E.advanceMonth(life);
+    guard += 1;
+  }
+}
+
+const yearLife = preparedLife("Years", cheaperHome, steadyJob, 0);
+yearLife.checking = 8000;
+yearLife.savings = 4000;
+reachCareer(yearLife);
+E.resolveScenario(yearLife, "keep-job");
+E.continueScenarioResult(yearLife);
+E.resolveScenario(yearLife, "stay-household");
+E.continueScenarioResult(yearLife);
+assert(yearLife.age === 18 && !yearLife.pendingScenario, "the household choice leaves the life still at 18");
+liveUntil(yearLife, (life) => life.age > 18);
+assert(yearLife.age > 18, "months after the household choice raise the age past 18");
+liveUntil(yearLife, (life) => life.pendingScenario && life.pendingScenario.id === "rent-buy");
+assert(yearLife.pendingScenario && yearLife.pendingScenario.id === "rent-buy" && yearLife.age >= 22, "a rent versus buy choice appears after the player is past 18");
+assert(yearLife.pendingScenario.description.indexOf("not always better") >= 0, "the rent versus buy choice does not say buying is always better");
+assert(yearLife.pendingScenario.choices.length === 2 && yearLife.pendingScenario.choices.every((choice) => choice.total > 0 && choice.years === 5), "the rent versus buy choice shows a five-year total for each path");
+assert(yearLife.pendingScenario.choices.some((choice) => choice.mortgage > 0), "the buy total includes the mortgage");
+const rentChoice = yearLife.pendingScenario.choices[0].id;
+E.resolveScenario(yearLife, rentChoice);
+E.continueScenarioResult(yearLife);
+assert(yearLife.flags.housingYears === rentChoice, "the later housing choice is recorded");
+liveUntil(yearLife, (life) => life.pendingScenario && life.pendingScenario.id === "retire-plan");
+assert(yearLife.pendingScenario && yearLife.pendingScenario.id === "retire-plan" && yearLife.age >= 60, "a retirement planning choice appears before the end");
+assert(yearLife.pendingScenario.choices.map((choice) => choice.id).join(",") === "keep-savings,save-more,invest-more", "retirement planning compares current savings, saving more, and investing more");
+assert(yearLife.pendingScenario.choices.every((choice) => choice.monthly != null), "retirement planning shows the monthly cost");
+const savingsBeforePlan = yearLife.savings;
+yearLife.checking = Math.max(yearLife.checking, 400);
+E.resolveScenario(yearLife, "save-more");
+E.continueScenarioResult(yearLife);
+E.advanceMonth(yearLife);
+assert(yearLife.savings >= savingsBeforePlan + 150 || yearLife.flags.extraSave === 150, "saving more each month moves money into savings");
+const endedAge = yearLife.age;
+const endedSavings = yearLife.savings;
+E.finishLife(yearLife);
+assert(yearLife.report.age === endedAge && yearLife.report.savings === endedSavings, "ending the life reports the real age and savings");
+const workLife = preparedLife("WorkAgain", cheaperHome, steadyJob, 0);
+workLife.flags.scenariosDone = true;
+workLife.job = null;
+workLife.pending = null;
+E.advanceMonth(workLife);
+assert(workLife.pendingScenario && workLife.pendingScenario.id === "work-again" && workLife.pendingScenario.choices.length === 3, "a job choice appears after the job ends");
+E.resolveScenario(workLife, workLife.pendingScenario.choices[0].id);
+E.continueScenarioResult(workLife);
+assert(workLife.job && workLife.job.salary > 0, "choosing a later job starts wages again");
 
 if (failed) {
   console.error(failed + " checks failed");

@@ -1862,6 +1862,9 @@
     if (pending.id === "rent-buy" && choiceId && pending.choices.every((choice) => choice.id !== choiceId)) {
       return { ok: false, message: "Choose one housing path." };
     }
+    if (pending.id === "cash-plan" && choiceId && ["keep-checking", "save-leftover", "invest-leftover"].indexOf(choiceId) < 0) {
+      return { ok: false, message: "Choose checking, savings, or investing for the leftover cash." };
+    }
     if (pending.id === "retire-plan" && choiceId && ["keep-savings", "save-more", "invest-more"].indexOf(choiceId) < 0) {
       return { ok: false, message: "Choose current savings, save more, or invest more." };
     }
@@ -1878,6 +1881,7 @@
     else if (pending.id === "career-choice") result = careerResult(state, choiceId || "keep-job");
     else if (pending.id === "family-choice") result = familyResult(state, choiceId || "stay-household");
     else if (pending.id === "rent-buy") result = rentBuyResult(state, choiceId || pending.choices[0].id);
+    else if (pending.id === "cash-plan") result = cashPlanResult(state, choiceId || "keep-checking");
     else if (pending.id === "retire-plan") result = retirePlanResult(state, choiceId || "keep-savings");
     else if (pending.id === "work-again") result = workAgainResult(state, choiceId || pending.choices[0].id);
     else result = opportunityScenario(state);
@@ -1934,6 +1938,10 @@
       state.flags.rentBuyDone = true;
       return { ok: true, message: result.summary, result, next: false };
     }
+    if (pending.id === "cash-plan") {
+      state.flags.cashPlanDone = true;
+      return { ok: true, message: result.summary, result, next: false };
+    }
     if (pending.id === "retire-plan") {
       state.flags.retirePlanDone = true;
       return { ok: true, message: result.summary, result, next: false };
@@ -1949,6 +1957,10 @@
     if (state.pendingScenario || !state.flags.scenariosDone) return null;
     if (!state.job && !state.flags.retired && (state.flags.jobSearchMonth == null || state.monthsLived - state.flags.jobSearchMonth >= 6)) {
       state.pendingScenario = workAgainPending(state);
+      return { ok: true, paused: true, message: state.pendingScenario.title };
+    }
+    if (!state.flags.cashPlanDone && state.age >= 19) {
+      state.pendingScenario = cashPlanPending(state);
       return { ok: true, paused: true, message: state.pendingScenario.title };
     }
     if (!state.flags.rentBuyDone && state.age >= 22) {
@@ -2093,6 +2105,41 @@
     };
   }
 
+  function cashPlanPending(state) {
+    const monthly = 200;
+    return {
+      id: "cash-plan",
+      title: "What to do with leftover cash",
+      description: "Each month, pay can be left over after costs. Choose whether that leftover cash stays in checking, a set amount moves to savings, or a set amount is invested. Investing can fall. None of these is always the better choice.",
+      choices: [
+        { id: "keep-checking", label: "Keep leftover cash in checking", monthly: 0, note: "Leftover pay stays in checking. No set monthly amount is moved." },
+        { id: "save-leftover", label: "Move a set amount to savings", monthly: monthly, note: "Each month, $200 moves from checking to ordinary savings when the cash is there." },
+        { id: "invest-leftover", label: "Invest a set amount", monthly: monthly, note: "Each month, $200 goes into a broad fund when the cash is there. The fund can fall." },
+      ],
+    };
+  }
+
+  function cashPlanResult(state, choice) {
+    const pending = cashPlanPending(state);
+    const picked = pending.choices.find((item) => item.id === choice) || pending.choices[0];
+    state.flags.cashPlan = picked.id;
+    state.flags.laterSave = picked.id === "save-leftover" ? picked.monthly : 0;
+    state.flags.laterInvest = picked.id === "invest-leftover" ? picked.monthly : 0;
+    const because = [
+      picked.id === "keep-checking" ? "Leftover cash stayed in checking." : picked.label + " moves " + money(picked.monthly) + " each month.",
+      picked.id === "invest-leftover" ? "A fund can fall. Investing is not a guaranteed gain." : "The monthly amount is " + money(picked.monthly) + ".",
+    ];
+    return {
+      title: "What to do with leftover cash",
+      kind: "cash",
+      choice: picked.id,
+      cashChange: 0,
+      stressChange: 0,
+      because,
+      summary: "Leftover cash: " + picked.label + ". " + because.join(" "),
+    };
+  }
+
   function retirePlanPending(state) {
     return {
       id: "retire-plan",
@@ -2167,15 +2214,17 @@
   }
 
   function applyYearPlan(state) {
-    if (state.flags.extraSave) {
-      const move = Math.min(state.flags.extraSave, state.checking);
+    const saveAmount = (state.flags.extraSave || 0) + (state.flags.laterSave || 0);
+    if (saveAmount) {
+      const move = Math.min(saveAmount, state.checking);
       if (move > 0) {
         state.checking = round(state.checking - move);
         state.savings = round(state.savings + move);
       }
     }
-    if (state.flags.extraInvest) {
-      const amount = Math.min(state.flags.extraInvest, state.checking);
+    const investAmount = (state.flags.extraInvest || 0) + (state.flags.laterInvest || 0);
+    if (investAmount) {
+      const amount = Math.min(investAmount, state.checking);
       if (amount > 0) invest(state, "index", amount);
     }
   }
@@ -2197,6 +2246,9 @@
     if (state.flags.familyChoice === "partner") lines.push("Household: shared costs with a partner.");
     else if (state.flags.familyChoice === "child") lines.push("Household: took on a child.");
     else if (state.flags.familyChoice === "stay-household") lines.push("Household: stayed as it was.");
+    if (state.flags.cashPlan === "save-leftover") lines.push("Leftover cash: moved $200 a month to ordinary savings.");
+    else if (state.flags.cashPlan === "invest-leftover") lines.push("Leftover cash: invested $200 a month. The fund can fall.");
+    else if (state.flags.cashPlan === "keep-checking") lines.push("Leftover cash: kept in checking.");
     if (state.flags.housingYears === "buy-home") lines.push("Later housing: bought a home. Buying was not treated as always better.");
     else if (state.flags.housingYears === "keep-rent") lines.push("Later housing: kept renting.");
     else if (state.flags.housingYears === "keep-home") lines.push("Later housing: kept the home.");
@@ -2204,7 +2256,7 @@
     if (state.flags.retirePlan === "save-more") lines.push("Retirement planning: saved more each month in ordinary savings.");
     else if (state.flags.retirePlan === "invest-more") lines.push("Retirement planning: invested more each month.");
     else if (state.flags.retirePlan === "keep-savings") lines.push("Retirement planning: kept the current savings.");
-    return lines.slice(0, 8);
+    return lines.slice(0, 9);
   }
 
   function hasQualification(state) {

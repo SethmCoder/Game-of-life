@@ -316,6 +316,14 @@
           if (choice.mortgage) facts.push(["Mortgage", E.money(choice.mortgage) + " a month"]);
           if (choice.down) facts.push(["Down payment and closing", E.money(choice.down)]);
           if (choice.principalPaid != null) facts.push(["Mortgage principal paid in 5 years", E.money(choice.principalPaid)], ["Mortgage interest paid in 5 years", E.money(choice.interestPaid)]);
+        } else if (scenario.id === "cash-plan") {
+          facts.length = 0;
+          const art = UI.el("<div class='choice-art'></div>");
+          art.innerHTML = UI.picture(choice.id === "invest-leftover" ? "career" : choice.id === "save-leftover" ? "office" : "family");
+          card.insertBefore(art, card.firstChild);
+          card.querySelector(".muted").textContent = choice.note;
+          facts.push(["Monthly amount", E.money(choice.monthly)]);
+          if (choice.id === "invest-leftover") facts.push(["What can happen", "The fund can fall"]);
         } else if (scenario.id === "retire-plan") {
           facts.length = 0;
           const art = UI.el("<div class='choice-art'></div>");
@@ -377,7 +385,7 @@
         const card = UI.el("<article class='choice-card'><h3></h3><p class='muted'></p><dl></dl></article>");
         card.querySelector("h3").textContent = row[0];
         card.querySelector(".muted").textContent = row[2];
-        [["Current cash", E.money(state.checking + state.savings + state.emergency)], ["Monthly pay", E.money(monthlyPay)], ["Monthly costs", E.money(monthlyCosts)]].forEach((fact) => {
+        [["Current cash", E.money(state.checking)], ["Monthly pay", E.money(monthlyPay)], ["Monthly costs", E.money(monthlyCosts)]].forEach((fact) => {
           const line = UI.el("<div><dt></dt><dd></dd></div>");
           line.querySelector("dt").textContent = fact[0];
           line.querySelector("dd").textContent = fact[1];

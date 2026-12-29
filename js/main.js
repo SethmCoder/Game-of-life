@@ -253,6 +253,15 @@
           if (state.policy && state.policy.kind === "car") facts.push(["Deductible", E.money(state.policy.deductible)]);
           facts.push(["Cost now", E.money(choice.cost)]);
         }
+        if (scenario.id === "card-choice") {
+          facts.length = 0;
+          card.querySelector(".muted").textContent = choice.id === "pay-full" ? "Clear the balance now" : choice.id === "pay-min" ? "Pay less now and leave a balance" : "Pay nothing now";
+          facts.push(["Pay now", E.money(choice.payNow)], ["Balance left", E.money(choice.balanceLeft)], ["Interest if the balance stays", E.money(choice.interest)]);
+        } else if (scenario.id === "invest-choice") {
+          facts.length = 0;
+          card.querySelector(".muted").textContent = choice.note;
+          facts.push(["Amount", E.money(choice.amount)], ["What this does", choice.note]);
+        }
         facts.forEach((fact) => {
           const row = UI.el("<div><dt></dt><dd></dd></div>");
           row.querySelector("dt").textContent = fact[0];

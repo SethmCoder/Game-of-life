@@ -180,10 +180,17 @@ const aloneCost = E.livingCosts(fresh).housing;
 assert(E.chooseOpening(fresh, "roommates").ok && fresh.housing.id === "roommate" && E.livingCosts(fresh).housing < aloneCost, "choosing roommates lowers the monthly housing cost");
 E.continueOpening(fresh);
 const insuranceDecision = E.openingDecision(fresh);
-assert(insuranceDecision && insuranceDecision.kind === "insurance" && insuranceDecision.options.length === 3, "the next decision compares insurance policies");
-assert(insuranceDecision.options.some((option) => option.facts.some((fact) => fact[1] === "Car")) && insuranceDecision.options.some((option) => option.facts.some((fact) => fact[1] === "Health")) && insuranceDecision.options.some((option) => option.facts.some((fact) => fact[1] === "Home")), "the insurance cards say whether the policy is car, health, or home");
-assert(insuranceDecision.options.every((option) => option.facts.some((fact) => fact[0] === "Premium") && option.facts.some((fact) => fact[0] === "Deductible")), "each insurance card shows the premium and the deductible");
-assert(E.chooseOpening(fresh, "ins-car").ok && fresh.policy && fresh.policy.kind === "car" && fresh.policy.deductible === 400, "choosing car insurance records the premium and deductible");
+assert(insuranceDecision && insuranceDecision.kind === "insurance" && insuranceDecision.cover === "car" && insuranceDecision.options.length === 2, "car insurance is chosen or declined on its own");
+assert(insuranceDecision.options.every((option) => option.facts.some((fact) => fact[0] === "Premium") && option.facts.some((fact) => fact[0] === "Deductible")), "a car insurance card shows the premium and the deductible");
+assert(E.chooseOpening(fresh, "ins-car").ok && fresh.policies.car && fresh.policies.car.deductible === 400 && !fresh.flags.openingInsurance, "choosing car insurance does not finish the other insurance choices");
+E.continueOpening(fresh);
+const healthDecision = E.openingDecision(fresh);
+assert(healthDecision && healthDecision.cover === "health" && healthDecision.options.some((option) => option.id === "decline-health"), "health insurance is a separate choice that can be declined");
+assert(E.chooseOpening(fresh, "ins-health").ok && fresh.policies.car.kind === "car" && fresh.policies.health.kind === "health", "choosing health insurance keeps the car policy");
+E.continueOpening(fresh);
+const homeCoverDecision = E.openingDecision(fresh);
+assert(homeCoverDecision && homeCoverDecision.cover === "home" && homeCoverDecision.options.some((option) => option.facts.some((fact) => fact[1] === "Home")), "home insurance is a separate choice");
+assert(E.chooseOpening(fresh, "decline-home").ok && fresh.policies.home.declined && fresh.policies.car.kind === "car" && fresh.policies.health.kind === "health" && fresh.flags.openingInsurance, "declining home insurance keeps the car and health policies");
 E.continueOpening(fresh);
 const jobDecision = E.openingDecision(fresh);
 assert(jobDecision && jobDecision.kind === "job" && jobDecision.options.length >= 2, "the next decision compares jobs");
@@ -269,12 +276,31 @@ const savedPath = preparedLife("Saved", cheaperHome, steadyJob, 900);
 const spentPath = preparedLife("Spent", costlyHome, marketJob, 0);
 savedPath.checking = 800;
 spentPath.checking = 400;
+function reachRepair(life, cardChoice, investChoice) {
+  if (life.pendingScenario && life.pendingScenario.id === "card-choice") {
+    E.resolveScenario(life, cardChoice || "pay-min");
+    E.continueScenarioResult(life);
+  }
+  if (life.pendingScenario && life.pendingScenario.id === "invest-choice") {
+    E.resolveScenario(life, investChoice || "leave-savings");
+    E.continueScenarioResult(life);
+  }
+}
 const savedStart = E.advanceMonth(savedPath);
-assert(savedStart.paused && savedPath.pendingScenario && savedPath.pendingScenario.id === "repair-choice" && savedPath.pendingScenario.choices.length === 3, "a later repair choice waits after the first choices");
+assert(savedStart.paused && savedPath.pendingScenario && savedPath.pendingScenario.id === "card-choice" && savedPath.pendingScenario.choices.length === 3, "a card payment choice waits after the first month");
+assert(savedPath.pendingScenario.choices.every((choice) => choice.payNow != null && choice.balanceLeft != null && choice.interest != null), "the card choice shows the payment, the balance left, and the interest if a balance stays");
+assert(savedPath.pendingScenario.choices.find((choice) => choice.id === "pay-min").interest > 0 && savedPath.pendingScenario.choices.find((choice) => choice.id === "pay-full").interest === 0, "paying only the minimum shows interest on the balance that stays");
 const savedMonth = savedPath.month;
-assert(!E.advanceMonth(savedPath).ok && savedPath.month === savedMonth && savedPath.pendingScenario.id === "repair-choice", "a waiting scenario keeps the calendar paused");
+assert(!E.advanceMonth(savedPath).ok && savedPath.month === savedMonth && savedPath.pendingScenario.id === "card-choice", "a waiting scenario keeps the calendar paused");
 const spentStart = E.advanceMonth(spentPath);
-assert(spentStart.paused && spentPath.pendingScenario.id === "repair-choice", "the same repair choice waits on the other path");
+assert(spentStart.paused && spentPath.pendingScenario.id === "card-choice", "the same card choice waits on the other path");
+E.resolveScenario(savedPath, "pay-min");
+E.continueScenarioResult(savedPath);
+assert(savedPath.pendingScenario.id === "invest-choice" && savedPath.pendingScenario.description.indexOf("can fall") >= 0, "the investing choice says a fund can fall");
+assert(savedPath.pendingScenario.choices.map((choice) => choice.id).join(",") === "leave-savings,broad-fund,pay-debt", "the investing choice compares savings, a broad fund, and paying down debt");
+reachRepair(savedPath);
+reachRepair(spentPath);
+assert(savedPath.pendingScenario.id === "repair-choice" && savedPath.pendingScenario.choices.length === 3, "a later repair choice waits after the money choices");
 const delayLife = JSON.parse(JSON.stringify(savedPath));
 const delayRepair = E.resolveScenario(delayLife, "delay");
 const savedRepair = E.resolveScenario(savedPath, "repair");
@@ -292,6 +318,8 @@ insuredLife.housing.insurance = 20;
 thinLife.housing.insurance = 20;
 E.advanceMonth(insuredLife);
 E.advanceMonth(thinLife);
+reachRepair(insuredLife);
+reachRepair(thinLife);
 const insuredRepair = E.resolveScenario(insuredLife, "repair");
 const thinRepair = E.resolveScenario(thinLife, "repair");
 assert(insuredRepair.result.cost < thinRepair.result.cost, "car insurance lowers the repair cost");
@@ -303,6 +331,8 @@ basicLife.vehicles = [{ insurance: 100, reliability: 70, condition: 70 }];
 fullLife.vehicles = [{ insurance: 100, reliability: 70, condition: 70 }];
 E.advanceMonth(basicLife);
 E.advanceMonth(fullLife);
+reachRepair(basicLife);
+reachRepair(fullLife);
 assert(basicLife.pendingScenario.choices.every((choice) => choice.cost > 0), "the repair choices show a cost");
 const basicRepair = E.resolveScenario(basicLife, "repair");
 const fullRepair = E.resolveScenario(fullLife, "repair");
@@ -311,6 +341,7 @@ const replaceLife = preparedLife("Replace", cheaperHome, steadyJob, 0);
 replaceLife.policy = { name: "Car insurance", kind: "car", premium: 62, deductible: 400 };
 replaceLife.vehicles = [{ id: "missing", value: 4290, insurance: 100, reliability: 70, condition: 70 }];
 E.advanceMonth(replaceLife);
+reachRepair(replaceLife);
 const replaceChoice = replaceLife.pendingScenario.choices.find((choice) => choice.id === "replace");
 const repairChoice = replaceLife.pendingScenario.choices.find((choice) => choice.id === "repair");
 assert(replaceChoice.cost > repairChoice.cost && replaceChoice.cost !== 400 && replaceChoice.price > replaceChoice.cost, "replacing the car costs more than repairing it and does not use the deductible as the replacement price");
@@ -324,6 +355,29 @@ const promoJob = E.resolveScenario(spentPath, "promote");
 assert(stayJob.result.choice === "stay" && promoJob.result.choice === "promote" && spentPath.job.salary > 3200 && savedPath.job.salary === 3200, "keeping the job and taking the promotion change the later result differently");
 assert(savedPath.timeline.some((row) => row.text.indexOf("Car repair choice") >= 0) && spentPath.timeline.some((row) => row.text.indexOf("Job choice") >= 0), "the timeline records both later scenarios");
 assert(savedPath.timeline[0].text !== spentPath.timeline[0].text, "the two paths record different scenario results");
+const coverLife = E.createLife({ name: "Cover", scenario: "independent", location: "seattle" });
+coverLife.policies = {
+  car: { name: "Car insurance", kind: "car", premium: 62, deductible: 400 },
+  health: { name: "Health insurance", kind: "health", premium: 47, deductible: 250 },
+  home: { name: "Home insurance", kind: "home", declined: true, premium: 0, deductible: null },
+};
+coverLife.policy = coverLife.policies.car;
+coverLife.job = steadyJob;
+coverLife.housing = cheaperHome;
+coverLife.monthsLived = 1;
+coverLife.vehicles = [{ insurance: 40, reliability: 70, condition: 70, value: 3000 }];
+coverLife.pending = null;
+E.advanceMonth(coverLife);
+reachRepair(coverLife, "pay-full", "broad-fund");
+assert(coverLife.policies.health && coverLife.policies.health.kind === "health" && coverLife.pendingScenario.choices.find((choice) => choice.id === "repair").cost === 400, "a car repair uses the car deductible and does not remove health coverage");
+const healthOnly = preparedLife("HealthOnly", cheaperHome, steadyJob, 0);
+healthOnly.policies = { health: { name: "Health insurance", kind: "health", premium: 47, deductible: 250 } };
+healthOnly.vehicles = [{ insurance: 40, reliability: 70, condition: 70 }];
+healthOnly.housing.insurance = 20;
+E.advanceMonth(healthOnly);
+reachRepair(healthOnly);
+assert(healthOnly.pendingScenario.choices.find((choice) => choice.id === "repair").cost > 400, "a health policy does not pay the car repair");
+assert(coverLife.investments.some((row) => row.kind === "index"), "choosing the broad fund records the holding");
 
 if (failed) {
   console.error(failed + " checks failed");

@@ -58,7 +58,7 @@
     const spendLevel = state.budget && state.budget.spend ? state.budget.spend : 1;
     const food = 280 * loc.col * (state.household || 1) * foodLevel;
     const transport = state.vehicles.length ? state.vehicles.reduce((sum, v) => sum + v.fuel + v.insurance + 25, 0) : 70 * loc.col;
-    const health = 40 * loc.col + (state.age > 64 ? 90 : 0) + (state.policy && state.policy.premium ? state.policy.premium : 0);
+    const health = 40 * loc.col + (state.age > 64 ? 90 : 0) + policyPremiums(state);
     const lifestyle = 80 * loc.col * spendLevel;
     const tuition = state.education && state.education.enrolled ? state.education.tuition : 0;
     const family = (state.children || 0) * 420 * loc.col;
@@ -1445,10 +1445,25 @@
     };
   }
 
+  function policyOf(state, kind) {
+    const held = state.policies && state.policies[kind];
+    if (held && !held.declined && held.deductible != null) return held;
+    if (!state.policies && state.policy && state.policy.deductible != null) {
+      if (kind === "car" && state.policy.kind !== "health" && state.policy.kind !== "home") return state.policy;
+      if (state.policy.kind === kind) return state.policy;
+    }
+    return null;
+  }
+
+  function policyPremiums(state) {
+    return ["car", "health", "home"].reduce((sum, kind) => {
+      const policy = policyOf(state, kind);
+      return sum + (policy && policy.premium ? policy.premium : 0);
+    }, 0);
+  }
+
   function carPolicy(state) {
-    if (!state.policy || state.policy.deductible == null) return null;
-    if (state.policy.kind === "health" || state.policy.kind === "home") return null;
-    return state.policy;
+    return policyOf(state, "car");
   }
 
   function replacementPrice(state) {
@@ -1516,7 +1531,8 @@
     const cashChange = round((state.checking + state.savings + state.emergency) - (before.checking + before.savings + before.emergency) - (paid.card || 0));
     const because = [
       choice === "replace" ? "Replacing the car cost more now and avoided keeping the damaged one." : choice === "delay" ? "Delaying kept more cash now. The car's reliability fell, so the next problem can cost more." : "Repairing kept the current car and paid the repair bill.",
-      choice === "replace" ? "The replacement price was " + money(quote.price) + ". Insurance covered " + money(quote.covers || 0) + ". Cash due was " + money(quote.cost) + "." : quote.deductible != null ? "The car policy deductible is " + money(quote.deductible) + ". The repair bill was " + money(quote.bill) + ", and the amount paid was " + money(quote.cost) + "." : quote.insured ? "Insurance on the current car or home lowered the bill." : "The current insurance did not lower this bill.",
+      choice === "replace" ? "The replacement price was " + money(quote.price) + ". Car insurance covered " + money(quote.covers || 0) + ". Cash due was " + money(quote.cost) + "." : quote.deductible != null ? "The car policy deductible is " + money(quote.deductible) + ". The repair bill was " + money(quote.bill) + ", and the amount paid was " + money(quote.cost) + "." : quote.insured ? "The car coverage on the current car lowered the bill." : "There was no car policy for this bill. Health or home insurance does not pay a car repair.",
+      policyOf(state, "health") ? "Health insurance stayed in place. It was not used for this car bill." : "No health policy was in place for a health bill.",
       paid.used && paid.used.emergency > 0 ? "Emergency savings paid " + money(paid.used.emergency) + " of the bill." : "There was no emergency fund for this bill.",
       paid.from ? "The bill was paid from " + paid.from + "." : "",
     ].filter(Boolean);
@@ -1538,20 +1554,158 @@
   function startLaterScenarios(state) {
     if (state.flags.scenariosDone || state.pendingScenario) return null;
     if (!state.job || state.monthsLived < 1) return null;
+    state.pendingScenario = cardChoiceScenario(state);
+    return { ok: true, paused: true, message: state.pendingScenario.title };
+  }
+
+  function cardMinimum(state) {
+    const balance = state.card && state.card.balance ? state.card.balance : 0;
+    return Math.min(balance, Math.max(25, round(balance * 0.03)));
+  }
+
+  function cardInterest(state, balance) {
+    const apr = state.card && state.card.apr ? state.card.apr : 0.22;
+    return round(Math.max(0, balance) * apr / 12);
+  }
+
+  function cardChoiceScenario(state) {
+    if (!state.card) state.card = { balance: 0, limit: 1500, apr: 0.22 };
+    if (!(state.card.balance > 0)) state.card.balance = 600;
+    state.flags.hadCard = true;
+    const balance = state.card.balance;
+    const minimum = cardMinimum(state);
+    return {
+      id: "card-choice",
+      title: "Credit card payment",
+      description: "A card balance is due. Pay it in full, pay only the minimum, or keep the cash. A balance that stays is charged interest. Paying in full is not the only allowed choice.",
+      choices: [
+        { id: "pay-full", label: "Pay in full", payNow: balance, balanceLeft: 0, interest: 0 },
+        { id: "pay-min", label: "Pay the minimum", payNow: minimum, balanceLeft: round(balance - minimum), interest: cardInterest(state, balance - minimum) },
+        { id: "keep-cash", label: "Keep the cash", payNow: 0, balanceLeft: balance, interest: cardInterest(state, balance) },
+      ],
+    };
+  }
+
+  function payCardChoice(state, choice) {
+    const choices = state.pendingScenario && state.pendingScenario.choices ? state.pendingScenario.choices : cardChoiceScenario(state).choices;
+    const quote = choices.find((item) => item.id === choice) || choices[1];
+    const before = { checking: state.checking, savings: state.savings, emergency: state.emergency, stress: state.stress, balance: state.card.balance };
+    const cash = round((state.checking || 0) + (state.savings || 0) + (state.emergency || 0));
+    const pay = Math.min(quote.payNow, cash);
+    let need = pay;
+    ["emergency", "savings", "checking"].forEach((name) => {
+      const take = Math.min(state[name] || 0, need);
+      state[name] = round((state[name] || 0) - take);
+      need = round(need - take);
+    });
+    state.card.balance = round(Math.max(0, before.balance - pay));
+    if (pay > 0) state.credit.onTime += 1;
+    const because = [
+      choice === "pay-full" ? "Paying in full was chosen." : choice === "pay-min" ? "Paying only the minimum left a balance." : "Keeping the cash left the card balance unpaid.",
+      pay < quote.payNow ? "Cash on hand covered " + money(pay) + " of the " + money(quote.payNow) + " payment." : "The payment was " + money(pay) + ".",
+      "The card balance is now " + money(state.card.balance) + ". Interest if that balance stays is " + money(cardInterest(state, state.card.balance)) + " next month.",
+      "Paying less now keeps cash and costs more later if the balance stays. Neither choice is always better.",
+    ];
+    return {
+      title: "Credit card payment",
+      kind: "money",
+      choice,
+      cost: pay,
+      interest: cardInterest(state, state.card.balance),
+      cashChange: round((state.checking + state.savings + state.emergency) - (before.checking + before.savings + before.emergency)),
+      stressChange: 0,
+      because,
+      summary: "Card choice: " + choice + ". Paid " + money(quote.payNow) + ". Balance left " + money(state.card.balance) + ". Interest if the balance stays " + money(cardInterest(state, state.card.balance)) + ". " + because.join(" "),
+    };
+  }
+
+  function investAmount(state) {
+    return Math.min(200, Math.max(0, state.savings) + Math.max(0, state.checking));
+  }
+
+  function investChoiceScenario(state) {
+    const amount = investAmount(state);
+    const debt = debtTotal(state);
+    return {
+      id: "invest-choice",
+      title: "Savings, a fund, or debt",
+      description: "There is " + money(amount) + " that can stay in savings, go into a broad fund, or pay down debt. A fund can fall. Savings stay available. Paying debt lowers what is owed. None of these is always the better choice.",
+      choices: [
+        { id: "leave-savings", label: "Leave it in savings", amount, note: "Savings stay available" },
+        { id: "broad-fund", label: "Put it in a broad fund", amount, note: "A fund can fall" },
+        { id: "pay-debt", label: "Pay down debt", amount, note: debt > 0 ? "Debt owed " + money(debt) : "No debt is owed" },
+      ],
+    };
+  }
+
+  function takeInvestCash(state, amount) {
+    let need = amount;
+    const fromSave = Math.min(state.savings, need);
+    state.savings = round(state.savings - fromSave);
+    need = round(need - fromSave);
+    const fromCheck = Math.min(state.checking, need);
+    state.checking = round(state.checking - fromCheck);
+    return round(fromSave + fromCheck);
+  }
+
+  function investChoiceResult(state, choice) {
+    const amount = investAmount(state);
+    const before = { checking: state.checking, savings: state.savings, debt: debtTotal(state), invested: state.investments.reduce((sum, row) => sum + row.value, 0) };
+    let moved = 0;
+    if (choice === "broad-fund" && amount > 0) {
+      moved = takeInvestCash(state, amount);
+      const price = state.market.index;
+      const existing = state.investments.find((row) => row.kind === "index");
+      if (existing) {
+        existing.units += moved / price;
+        existing.value = round(existing.units * price);
+      } else state.investments.push({ kind: "index", units: moved / price, value: moved, price });
+    } else if (choice === "pay-debt" && amount > 0) {
+      moved = takeInvestCash(state, amount);
+      let left = moved;
+      if (state.card && state.card.balance > 0) {
+        const pay = Math.min(left, state.card.balance);
+        state.card.balance = round(state.card.balance - pay);
+        left = round(left - pay);
+      }
+      state.debts.forEach((debt) => {
+        if (left <= 0 || debt.balance <= 0) return;
+        const pay = Math.min(left, debt.balance);
+        debt.balance = round(debt.balance - pay);
+        left = round(left - pay);
+      });
+      if (left > 0) state.savings = round(state.savings + left);
+    }
+    const because = choice === "broad-fund"
+      ? ["The money moved into a broad fund. The price is simulated.", "A fund can fall. A lower price later is not a promise that the fund recovers.", "Leaving the money in savings would have kept it available."]
+      : choice === "pay-debt"
+        ? ["The money paid down debt. Debt changed from " + money(before.debt) + " to " + money(debtTotal(state)) + ".", "Paying debt lowers what is owed and also lowers the cash that was available.", "A fund was not bought, so this choice does not rise or fall with the market."]
+        : ["The money stayed in savings.", "Savings can cover a later bill. A fund was not bought.", "A broad fund can fall, so leaving the money in savings is not always the worse choice."];
+    return {
+      title: "Savings, a fund, or debt",
+      kind: "money",
+      choice,
+      cashChange: round((state.checking + state.savings) - (before.checking + before.savings)),
+      stressChange: 0,
+      because,
+      summary: "Investing choice: " + choice + ". " + because.join(" "),
+    };
+  }
+
+  function repairPending(state) {
     const repair = repairQuote(state, "repair");
     const replace = repairQuote(state, "replace");
     const delay = repairQuote(state, "delay");
-    state.pendingScenario = {
+    return {
       id: "repair-choice",
       title: "Car repair",
-      description: "The car needs work after the choices already made. Repair it, replace it, or delay. A repair can use the car deductible. Replacing the car uses the replacement price, minus what insurance covers. The deductible is not the price of a new car.",
+      description: "The car needs work after the choices already made. Repair it, replace it, or delay. A repair uses the car policy. Health or home insurance does not pay this bill. Replacing the car uses the replacement price, minus what car insurance covers.",
       choices: [
         { id: "repair", label: "Repair it", cost: repair.cost, bill: repair.bill, covers: repair.covers || 0 },
         { id: "replace", label: "Replace it", cost: replace.cost, bill: replace.price, price: replace.price, covers: replace.covers || 0 },
         { id: "delay", label: "Delay the repair", cost: delay.cost, bill: delay.bill },
       ],
     };
-    return { ok: true, paused: true, message: state.pendingScenario.title };
   }
 
   function promotionOffer(state) {
@@ -1597,8 +1751,16 @@
     if ((pending.id === "repair-choice" || pending.id === "repair") && choiceId && ["repair", "replace", "delay"].indexOf(choiceId) < 0) {
       return { ok: false, message: "Choose repair, replace, or delay." };
     }
+    if (pending.id === "card-choice" && choiceId && ["pay-full", "pay-min", "keep-cash"].indexOf(choiceId) < 0) {
+      return { ok: false, message: "Choose to pay in full, pay the minimum, or keep the cash." };
+    }
+    if (pending.id === "invest-choice" && choiceId && ["leave-savings", "broad-fund", "pay-debt"].indexOf(choiceId) < 0) {
+      return { ok: false, message: "Choose savings, a broad fund, or paying down debt." };
+    }
     let result;
-    if (pending.id === "repair-choice" || pending.id === "repair") result = repairChoiceScenario(state, choiceId || "repair");
+    if (pending.id === "card-choice") result = payCardChoice(state, choiceId || "pay-min");
+    else if (pending.id === "invest-choice") result = investChoiceResult(state, choiceId || "leave-savings");
+    else if (pending.id === "repair-choice" || pending.id === "repair") result = repairChoiceScenario(state, choiceId || "repair");
     else if (pending.id === "promotion-choice") result = promotionScenario(state, choiceId === "promote" ? "promote" : "stay");
     else result = opportunityScenario(state);
     state.scenarioResults = state.scenarioResults || [];
@@ -1607,6 +1769,14 @@
     note(state, result.summary);
     state.pendingScenario = null;
     state.scenarioResult = result;
+    if (pending.id === "card-choice") {
+      state.pendingScenario = investChoiceScenario(state);
+      return { ok: true, message: result.summary, result, next: true };
+    }
+    if (pending.id === "invest-choice") {
+      state.pendingScenario = repairPending(state);
+      return { ok: true, message: result.summary, result, next: true };
+    }
     if (pending.id === "repair" || pending.id === "repair-choice") {
       const offer = promotionOffer(state);
       const job = state.job || {};
@@ -1837,14 +2007,20 @@
       };
     }
     if (!state.flags.openingInsurance) {
+      const steps = [
+        { key: "car", title: "Car insurance", cover: "Car", premium: 62, deductible: 400, bill: "a car repair" },
+        { key: "health", title: "Health insurance", cover: "Health", premium: 47, deductible: 250, bill: "a health bill" },
+        { key: "home", title: "Home insurance", cover: "Home", premium: 22, deductible: 500, bill: "a home bill" },
+      ];
+      const step = steps.find((item) => !state.flags["openingCover" + item.key]) || steps[0];
       return {
         kind: "insurance",
-        title: "Which insurance?",
-        teach: "Each policy covers one thing: the car, health care, or the home. The premium is the monthly price. The deductible is what you pay when that policy covers a bill. A car deductible can lower a repair. It is not the price of a new car. None of these is always the better policy.",
+        cover: step.key,
+        title: step.title,
+        teach: "Car, health, and home are separate needs. Choose this policy or decline it. Choosing one policy does not remove the others. The premium is the monthly price. The deductible is what you pay when this policy covers " + step.bill + ". A later bill uses the matching policy.",
         options: [
-          { id: "ins-car", title: "Car insurance", subtitle: "Covers the car", facts: [["Policy", "Car"], ["Premium", money(62) + " a month"], ["Deductible", money(400)], ["Monthly cost", money(62)]] },
-          { id: "ins-health", title: "Health insurance", subtitle: "Covers health care", facts: [["Policy", "Health"], ["Premium", money(47) + " a month"], ["Deductible", money(250)], ["Monthly cost", money(47)]] },
-          { id: "ins-home", title: "Home insurance", subtitle: "Covers the home", facts: [["Policy", "Home"], ["Premium", money(22) + " a month"], ["Deductible", money(500)], ["Monthly cost", money(22)]] },
+          { id: "ins-" + step.key, title: step.title, subtitle: "Covers " + step.cover.toLowerCase(), facts: [["Policy", step.cover], ["Premium", money(step.premium) + " a month"], ["Deductible", money(step.deductible)], ["Monthly cost", money(step.premium)]] },
+          { id: "decline-" + step.key, title: "No " + step.title.toLowerCase(), subtitle: "No coverage for this need", facts: [["Policy", step.cover], ["Premium", money(0) + " a month"], ["Deductible", "No coverage"], ["Monthly cost", money(0)]] },
         ],
       };
     }
@@ -2090,15 +2266,24 @@
       }
     } else if (decision.kind === "insurance") {
       const policies = {
-        "ins-car": { name: "Car insurance", kind: "car", premium: 62, deductible: 400 },
-        "ins-health": { name: "Health insurance", kind: "health", premium: 47, deductible: 250 },
-        "ins-home": { name: "Home insurance", kind: "home", premium: 22, deductible: 500 },
+        car: { name: "Car insurance", kind: "car", premium: 62, deductible: 400 },
+        health: { name: "Health insurance", kind: "health", premium: 47, deductible: 250 },
+        home: { name: "Home insurance", kind: "home", premium: 22, deductible: 500 },
       };
-      state.policy = policies[choiceId];
-      if (!state.policy) return { ok: false, message: "Choose car, health, or home insurance." };
-      state.flags.openingInsurance = choiceId;
-      log(state, "Chose " + state.policy.name + ".");
-      result = { ok: true, message: state.policy.name + " costs " + money(state.policy.premium) + " a month. The deductible is " + money(state.policy.deductible) + "." };
+      const kind = decision.cover;
+      if (!kind || (choiceId !== "ins-" + kind && choiceId !== "decline-" + kind)) return { ok: false, message: "Choose or decline this policy." };
+      state.policies = state.policies || { car: null, health: null, home: null };
+      if (choiceId.indexOf("decline-") === 0) {
+        state.policies[kind] = { name: policies[kind].name, kind, declined: true, premium: 0, deductible: null };
+        result = { ok: true, message: policies[kind].name + " was declined. The other policies are decided separately." };
+      } else {
+        state.policies[kind] = policies[kind];
+        result = { ok: true, message: policies[kind].name + " costs " + money(policies[kind].premium) + " a month. The deductible is " + money(policies[kind].deductible) + ". The other policies are decided separately." };
+      }
+      state.policy = policyOf(state, "car");
+      state.flags["openingCover" + kind] = choiceId;
+      if (state.flags.openingCovercar && state.flags.openingCoverhealth && state.flags.openingCoverhome) state.flags.openingInsurance = true;
+      log(state, result.message);
     } else if (choiceId === "keep-gap") {
       state.flags.openingJob = "gap";
       log(state, "Kept the gap year without a job.");

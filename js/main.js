@@ -97,10 +97,21 @@
     });
   }
 
+  function currentDecision() {
+    if (view !== "Decision") return view;
+    if (state.scenarioResult) return state.scenarioResult.title || "After the choice";
+    if (state.pendingScenario) return state.pendingScenario.title;
+    const decision = E.openingDecision(state);
+    if (decision) return decision.title;
+    return state.flags.scenariosDone ? "The later choices are in place" : "The first choices are in place";
+  }
+
   function render() {
     if (!state) return;
-    document.getElementById("who").textContent = state.name + " · " + (state.job ? state.job.title : "No job") + " · " + E.locOf(state).name;
-    document.getElementById("when").textContent = "Age " + state.age + " · " + E.MONTHS[state.month - 1] + " " + state.year + " · " + E.season(state.month) + " · " + E.stage(state.age);
+    document.getElementById("who").textContent = state.name;
+    document.getElementById("when").textContent = "Age " + state.age + " · " + (state.job ? state.job.title : "No job") + " · " + E.locOf(state).name;
+    document.getElementById("head-cash").textContent = E.money(state.checking);
+    document.getElementById("head-decision").textContent = currentDecision();
     const opening = view === "Decision" && (!state.flags.openingClosed || state.scenarioResult || state.pendingScenario || !state.flags.scenariosDone);
     gameScreen.classList.toggle("deciding", opening);
     renderNav();
@@ -303,7 +314,7 @@
     heading.className = "decision-head";
     heading.textContent = decision.title;
     viewEl.appendChild(heading);
-    const teach = UI.el("<p class='muted'></p>");
+    const teach = UI.el("<p class='muted decision-teach'></p>");
     teach.textContent = decision.teach;
     viewEl.appendChild(teach);
     if (state.flags.openingNotice) {
@@ -376,16 +387,16 @@
     stats.appendChild(stat("Credit", String(E.creditScore(state))));
     stats.appendChild(stat("Quality of life", String(E.happiness(state))));
     viewEl.appendChild(stats);
-    const grid = UI.el("<div class='grid-2'></div>");
+    const grid = UI.el("<div class='dash-board'></div>");
     const worth = state.history.netWorth;
     const change = worth.length > 1 ? worth[worth.length - 1] - worth[0] : 0;
     const chartNote = worth.length < 2
       ? "One month is recorded: " + E.money(worth[0] || 0) + ". Advance time and the line will show whether net worth rose or fell."
       : "From " + E.money(worth[0]) + " to " + E.money(worth[worth.length - 1]) + " across " + (worth.length - 1) + (worth.length === 2 ? " month" : " months") + ". Change " + E.money(change) + ".";
-    const left = UI.el("<div class='stack'><h2>Net worth</h2><canvas id='chart-worth'></canvas><p class='chart-note'>" + chartNote + "</p><h2>Recent</h2></div>");
+    const left = UI.el("<div class='dash-panel stack'><h2>Net worth</h2><canvas id='chart-worth'></canvas><p class='chart-note'>" + chartNote + "</p><h2>Recent</h2></div>");
     state.recent.forEach((line) => left.appendChild(UI.el("<p class='muted'>" + line + "</p>")));
     if (!state.recent.length) left.appendChild(UI.el("<p class='muted'>No recent events yet. Advance a month to live the next stretch.</p>"));
-    const right = UI.el("<div class='stack'><h2>This month</h2></div>");
+    const right = UI.el("<div class='dash-panel stack'><h2>This month</h2></div>");
     const costs = E.livingCosts(state);
     Object.keys(costs).forEach((key) => right.appendChild(UI.el("<div class='stat'><span>" + key + "</span><b>" + E.money(costs[key]) + "</b></div>")));
     grid.appendChild(left);

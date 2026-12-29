@@ -98,6 +98,7 @@
   }
 
   function currentDecision() {
+    if (state.ended && state.report) return "Retirement report";
     if (view !== "Decision") return view;
     if (state.scenarioResult) return state.scenarioResult.title || "After the choice";
     if (state.pendingScenario) return state.pendingScenario.title;
@@ -112,13 +113,13 @@
     document.getElementById("when").textContent = "Age " + state.age + " · " + (state.job ? state.job.title : "No job") + " · " + E.locOf(state).name;
     document.getElementById("head-cash").textContent = E.money(state.checking);
     document.getElementById("head-decision").textContent = currentDecision();
-    const opening = view === "Decision" && (!state.flags.openingClosed || state.scenarioResult || state.pendingScenario || !state.flags.scenariosDone);
+    const opening = view === "Decision" && (state.ended && state.report || !state.flags.openingClosed || state.scenarioResult || state.pendingScenario || !state.flags.scenariosDone);
     gameScreen.classList.toggle("deciding", opening);
     renderNav();
     viewEl.innerHTML = "";
     const draw = views[view] || views.Overview;
     draw();
-    if (!opening) drawNext();
+    if (!opening && !(state.ended && state.report && view === "Decision")) drawNext();
     save();
     requestAnimationFrame(() => {
       const chart = document.getElementById("chart-worth");
@@ -235,6 +236,10 @@
       }));
       return;
     }
+    if (state.ended && state.report) {
+      drawRetirementReport();
+      return;
+    }
     if (state.pendingScenario && state.pendingScenario.choices) {
       const scenario = state.pendingScenario;
       viewEl.appendChild(UI.el("<p class='eyebrow'>Decision</p>"));
@@ -272,6 +277,20 @@
           facts.length = 0;
           card.querySelector(".muted").textContent = choice.note;
           facts.push(["Amount", E.money(choice.amount)], ["What this does", choice.note]);
+        } else if (scenario.id === "career-choice") {
+          facts.length = 0;
+          const art = UI.el("<div class='choice-art'></div>");
+          art.innerHTML = UI.picture(choice.id === "change-career" ? "career" : choice.id === "better-job" ? "clinic" : "office");
+          card.insertBefore(art, card.firstChild);
+          card.querySelector(".muted").textContent = choice.note;
+          facts.push(["Pay", E.money(choice.pay) + " a month"], ["Hours", choice.hours + " a week"], ["Training cost", E.money(choice.training)], ["Qualification", choice.qualification]);
+        } else if (scenario.id === "family-choice") {
+          facts.length = 0;
+          const art = UI.el("<div class='choice-art'></div>");
+          art.innerHTML = UI.picture(choice.id === "child" ? "child" : choice.id === "partner" ? "partner" : "family");
+          card.insertBefore(art, card.firstChild);
+          card.querySelector(".muted").textContent = choice.note;
+          facts.push(["Monthly cost now", E.money(choice.monthlyNow)], ["Monthly cost after", E.money(choice.monthlyAfter)], ["Monthly change", E.money(choice.change)]);
         } else if (scenario.id === "health-bill" || scenario.id === "home-repair") {
           facts.length = 0;
           const art = UI.el("<div class='choice-art'></div>");
@@ -762,18 +781,30 @@
     });
   }
 
-  function showReport() {
+  function drawRetirementReport() {
     const report = state.report;
-    if (!report) return;
-    modal.hidden = false;
-    document.getElementById("modal-title").textContent = "Lifetime report";
-    const body = document.getElementById("modal-body");
-    body.innerHTML = "<p>" + report.name + " lived to " + report.age + ". Earnings " + E.money(report.earnings) + ", taxes " + E.money(report.taxes) + ", ending net worth " + E.money(report.netWorth) + ".</p>"
-      + "<p>Homes owned at the end: " + report.homes + ". Vehicles: " + report.vehicles + ". Children: " + report.children + ". Retirement savings " + E.money(report.retirement) + ".</p>"
-      + "<p>Education: " + (report.credentials.join(", ") || "none recorded") + ".</p>";
-    (report.scenarios || []).forEach((line) => body.appendChild(UI.el("<p>" + line + "</p>")));
-    report.timeline.filter((row) => (report.scenarios || []).indexOf(row.text) < 0).slice(0, 8).forEach((row) => body.appendChild(UI.el("<p class='muted'>" + row.text + "</p>")));
-    body.appendChild(UI.button("Close", () => { modal.hidden = true; }));
+    viewEl.appendChild(UI.el("<p class='eyebrow'>Retirement report</p>"));
+    viewEl.appendChild(UI.el("<h2>How this life ended</h2>"));
+    viewEl.appendChild(UI.el("<p class='muted'>" + report.note + "</p>"));
+    const strip = UI.el("<div class='money-strip'></div>");
+    [["Savings", report.savings], ["Investments", report.investments], ["Home equity", report.homeEquity], ["Debt", report.debt], ["Monthly costs", report.monthlyCosts], ["Net worth", report.netWorth]].forEach((row) => {
+      const item = UI.el("<div class='stat'><span></span><b></b></div>");
+      item.querySelector("span").textContent = row[0];
+      item.querySelector("b").textContent = E.money(row[1] || 0);
+      strip.appendChild(item);
+    });
+    viewEl.appendChild(strip);
+    viewEl.appendChild(UI.el("<p>Retirement savings " + E.money(report.retirement || 0) + ". Quality of life " + report.quality + ". This is not a money score.</p>"));
+    viewEl.appendChild(UI.el("<h2>Earlier choices</h2>"));
+    (report.earlierChoices || []).forEach((line) => viewEl.appendChild(UI.el("<p>" + line + "</p>")));
+    if (!(report.earlierChoices || []).length) viewEl.appendChild(UI.el("<p>No opening choices were recorded.</p>"));
+  }
+
+  function showReport() {
+    if (!state.report) return;
+    modal.hidden = true;
+    view = "Decision";
+    render();
   }
 
   function advance(months) {

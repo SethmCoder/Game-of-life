@@ -53,10 +53,11 @@
 
   function livingCosts(state) {
     const loc = locOf(state);
-    const housing = state.housing ? (state.housing.rent || state.housing.mortgage || 0) + (state.housing.utilities || 0) + (state.housing.insurance || 0) + (state.housing.maintenance || 0) + (state.housing.tax || 0) : 0;
+    const shared = state.flags && state.flags.sharedCosts ? 0.7 : 1;
+    const housing = (state.housing ? (state.housing.rent || state.housing.mortgage || 0) + (state.housing.utilities || 0) + (state.housing.insurance || 0) + (state.housing.maintenance || 0) + (state.housing.tax || 0) : 0) * shared;
     const foodLevel = state.budget && state.budget.food ? state.budget.food : 1;
     const spendLevel = state.budget && state.budget.spend ? state.budget.spend : 1;
-    const food = 280 * loc.col * (state.household || 1) * foodLevel;
+    const food = 280 * loc.col * (state.household || 1) * foodLevel * (state.flags && state.flags.sharedCosts ? 0.85 : 1);
     const transport = state.vehicles.length ? state.vehicles.reduce((sum, v) => sum + v.fuel + v.insurance + 25, 0) : 70 * loc.col;
     const health = 40 * loc.col + (state.age > 64 ? 90 : 0) + policyPremiums(state);
     const lifestyle = 80 * loc.col * spendLevel;
@@ -1333,6 +1334,13 @@
       goals: state.achievements.slice(),
       timeline: state.timeline.slice(0, 24),
       scenarios: (state.scenarioResults || []).map((row) => row.summary),
+      savings: state.savings,
+      investments: round(state.investments.reduce((sum, row) => sum + row.value, 0)),
+      homeEquity: homeEquity(state),
+      monthlyCosts: expenseTotal(state),
+      quality: happiness(state),
+      earlierChoices: earlierChoices(state),
+      note: "This report uses savings, investments, home equity, remaining debt, and monthly costs. It does not score the life only by money.",
     };
     log(state, "End of life at age " + state.age + ".");
   }
@@ -1820,6 +1828,12 @@
     if ((pending.id === "health-bill" || pending.id === "home-repair") && choiceId && ["pay", "delay"].indexOf(choiceId) < 0) {
       return { ok: false, message: "Choose to pay or delay." };
     }
+    if (pending.id === "career-choice" && choiceId && ["keep-job", "better-job", "change-career"].indexOf(choiceId) < 0) {
+      return { ok: false, message: "Choose the current job, a better job, or a career change." };
+    }
+    if (pending.id === "family-choice" && choiceId && ["stay-household", "partner", "child"].indexOf(choiceId) < 0) {
+      return { ok: false, message: "Choose to stay, share costs, or take on a child." };
+    }
     let result;
     if (pending.id === "card-choice") result = payCardChoice(state, choiceId || "pay-min");
     else if (pending.id === "invest-choice") result = investChoiceResult(state, choiceId || "leave-savings");
@@ -1827,6 +1841,8 @@
     else if (pending.id === "promotion-choice") result = promotionScenario(state, choiceId === "promote" ? "promote" : "stay");
     else if (pending.id === "health-bill") result = billResult(state, "health", choiceId || "pay");
     else if (pending.id === "home-repair") result = billResult(state, "home", choiceId || "pay");
+    else if (pending.id === "career-choice") result = careerResult(state, choiceId || "keep-job");
+    else if (pending.id === "family-choice") result = familyResult(state, choiceId || "stay-household");
     else result = opportunityScenario(state);
     state.scenarioResults = state.scenarioResults || [];
     state.scenarioResults.push(result);
@@ -1865,8 +1881,162 @@
       state.pendingScenario = billPending(state, "home");
       return { ok: true, message: result.summary, result, next: true };
     }
+    if (pending.id === "home-repair") {
+      state.pendingScenario = careerPending(state);
+      return { ok: true, message: result.summary, result, next: true };
+    }
+    if (pending.id === "career-choice") {
+      state.pendingScenario = familyPending(state);
+      return { ok: true, message: result.summary, result, next: true };
+    }
     state.flags.scenariosDone = true;
     return { ok: true, message: result.summary, result, next: false };
+  }
+
+  function homeEquity(state) {
+    if (!state.ownedHome) return 0;
+    const mortgage = state.debts.find((debt) => debt.kind === "mortgage");
+    return round(Math.max(0, state.ownedHome.value - (mortgage ? mortgage.balance : 0)));
+  }
+
+  function earlierChoices(state) {
+    const lines = [];
+    if (state.flags.housingChoice) lines.push("Housing: " + state.flags.housingChoice + ".");
+    if (state.flags.openingCar === "none") lines.push("Car: lived without a car.");
+    else if (state.vehicles[0]) lines.push("Car: " + (state.vehicles[0].name || "a financed car") + ".");
+    if (state.flags.careerChoice === "better-job") lines.push("Career: applied for a better job. The higher pay was not guaranteed.");
+    else if (state.flags.careerChoice === "change-career") lines.push("Career: changed careers.");
+    else if (state.flags.careerChoice === "keep-job") lines.push("Career: kept the current job.");
+    if (state.flags.familyChoice === "partner") lines.push("Household: shared costs with a partner.");
+    else if (state.flags.familyChoice === "child") lines.push("Household: took on a child.");
+    else if (state.flags.familyChoice === "stay-household") lines.push("Household: stayed as it was.");
+    return lines.slice(0, 5);
+  }
+
+  function hasQualification(state) {
+    return state.credentials.some((item) => item.kind === "degree" || item.kind === "graduate" || item.kind === "trade" || item.kind === "apprenticeship" || item.kind === "certificate");
+  }
+
+  function changedCareer(state) {
+    const title = state.job && state.job.title;
+    if (title === "Line cook") return { title: "Office assistant", employer: "Harbor Office", pay: Math.round(((state.job && state.job.salary) || 2800) * 1.04), hours: 32 };
+    if (title === "Medical assistant") return { title: "Line cook", employer: "Cedar Kitchen", pay: Math.round(((state.job && state.job.salary) || 2800) * 0.92), hours: 36 };
+    return { title: "Medical assistant", employer: "Northline Clinic", pay: Math.round(((state.job && state.job.salary) || 2800) * 1.08), hours: 34 };
+  }
+
+  function careerPending(state) {
+    const job = state.job || { title: "Current job", salary: 0, hours: 0 };
+    const betterPay = Math.round((job.salary || 0) * 1.18);
+    const change = changedCareer(state);
+    return {
+      id: "career-choice",
+      title: "What next for work?",
+      description: "Keep the current job, apply for a better job that needs a qualification, or change careers. Compare pay, hours, and training cost. The higher pay on the better job is not guaranteed.",
+      choices: [
+        { id: "keep-job", label: "Keep the current job", pay: job.salary || 0, hours: job.hours || 0, training: 0, qualification: "None", note: "Pay and hours stay as they are." },
+        { id: "better-job", label: "Apply for a better job", pay: betterPay, hours: (job.hours || 32) + 2, training: 1200, qualification: "Harbor certificate", note: "Needs a qualification. Higher pay is not guaranteed." },
+        { id: "change-career", label: "Change careers", pay: change.pay, hours: change.hours, training: 800, qualification: "Career training", note: "A different role at " + change.employer + ". The listed pay is not a promise of later raises." },
+      ],
+    };
+  }
+
+  function careerResult(state, choice) {
+    const pending = careerPending(state);
+    const picked = pending.choices.find((item) => item.id === choice) || pending.choices[0];
+    const before = { checking: state.checking, savings: state.savings, emergency: state.emergency, salary: state.job ? state.job.salary : 0 };
+    let paid = { from: "" };
+    if (picked.training) paid = payFromReserves(state, picked.training);
+    state.flags.careerChoice = picked.id;
+    const because = [];
+    if (picked.id === "keep-job") {
+      because.push("The current job stayed at " + money(before.salary) + " a month.");
+    } else if (picked.id === "better-job") {
+      because.push("Training cost " + money(picked.training) + (paid.from ? ", paid from " + paid.from : "") + ".");
+      if (hasQualification(state) && state.job) {
+        state.job.salary = picked.pay;
+        state.job.hours = picked.hours;
+        because.push("The qualification was already in place, and pay rose to " + money(state.job.salary) + " a month.");
+      } else {
+        state.credentials.push({ name: "Harbor certificate", kind: "certificate" });
+        because.push("The Harbor certificate was recorded. The higher pay of " + money(picked.pay) + " was not guaranteed and did not start.");
+      }
+    } else {
+      const next = changedCareer(state);
+      if (state.job) {
+        state.job.title = next.title;
+        state.job.employer = next.employer;
+        state.job.salary = next.pay;
+        state.job.hours = next.hours;
+      }
+      because.push("Career training cost " + money(picked.training) + (paid.from ? ", paid from " + paid.from : "") + ".");
+      because.push("The new role is " + next.title + " at " + money(next.pay) + " a month and " + next.hours + " hours a week. Later raises are not guaranteed.");
+    }
+    return {
+      title: "What next for work?",
+      kind: "opportunity",
+      choice: picked.id,
+      cashChange: round((state.checking + state.savings + state.emergency) - (before.checking + before.savings + before.emergency) - (paid.card || 0)),
+      stressChange: 0,
+      because,
+      summary: "Career choice: " + picked.label + ". " + because.join(" "),
+    };
+  }
+
+  function projectedMonthly(state, choice) {
+    const saved = { shared: state.flags.sharedCosts, children: state.children, household: state.household };
+    if (choice === "partner") state.flags.sharedCosts = true;
+    if (choice === "child") {
+      state.children = (state.children || 0) + 1;
+      state.household = (state.household || 1) + 1;
+    }
+    const total = expenseTotal(state);
+    state.flags.sharedCosts = saved.shared;
+    state.children = saved.children;
+    state.household = saved.household;
+    return total;
+  }
+
+  function familyPending(state) {
+    const now = expenseTotal(state);
+    const partnerAfter = projectedMonthly(state, "partner");
+    const childAfter = projectedMonthly(state, "child");
+    return {
+      id: "family-choice",
+      title: "Household",
+      description: "Family is optional. Stay as you are, share costs with a partner, or take on a child. None of these is chosen for you. Each card shows the monthly cost change.",
+      choices: [
+        { id: "stay-household", label: "Stay as you are", monthlyNow: now, monthlyAfter: now, change: 0, note: "The household stays as it is." },
+        { id: "partner", label: "Share costs with a partner", monthlyNow: now, monthlyAfter: partnerAfter, change: round(partnerAfter - now), note: "Housing and food costs are shared. This does not add a second paycheck." },
+        { id: "child", label: "Take on a child", monthlyNow: now, monthlyAfter: childAfter, change: round(childAfter - now), note: "Food and child costs rise each month." },
+      ],
+    };
+  }
+
+  function familyResult(state, choice) {
+    const beforeCost = expenseTotal(state);
+    state.flags.familyChoice = choice;
+    if (choice === "partner") {
+      state.flags.sharedCosts = true;
+      state.relationships.partner = Math.max(state.relationships.partner, 70);
+      state.relationships.married = true;
+    } else if (choice === "child") {
+      state.children = (state.children || 0) + 1;
+      state.household = (state.household || 1) + 1;
+    }
+    const afterCost = expenseTotal(state);
+    const because = [
+      choice === "partner" ? "Shared costs changed monthly costs from " + money(beforeCost) + " to " + money(afterCost) + ". No second paycheck was added." : choice === "child" ? "A child changed monthly costs from " + money(beforeCost) + " to " + money(afterCost) + "." : "The household stayed as it was. Monthly costs stayed " + money(afterCost) + ".",
+      "This choice was optional. Staying, sharing costs, and taking on a child are all allowed.",
+    ];
+    return {
+      title: "Household",
+      kind: "life",
+      choice,
+      cashChange: 0,
+      stressChange: 0,
+      because,
+      summary: "Household choice: " + choice + ". " + because.join(" "),
+    };
   }
 
   function billQuote(state, kind) {
@@ -2697,7 +2867,7 @@
     applyProgram, startInterview, answerInterview, negotiate, acceptOffer, quitJob,
     buyVehicle, sellVehicle, rentHome, buyHome, sellHome, extraMortgage, transfer,
     invest, sellInvest, contributeRetirement, startBusiness, businessAction, relationshipAction,
-    qualified, creditScore, debtTotal, netWorth, livingCosts, expenseTotal, takeHome,
+    qualified, creditScore, debtTotal, netWorth, livingCosts, expenseTotal, takeHome, homeEquity,
     mortgagePayment, happiness, season, stage, locOf, federalTax,
   };
 })(typeof window !== "undefined" ? window : globalThis);

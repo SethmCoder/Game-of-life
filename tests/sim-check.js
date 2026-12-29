@@ -422,8 +422,86 @@ E.continueScenarioResult(laterBillLife);
 assert(laterBillLife.pendingScenario.id === "home-repair" && laterBillLife.pendingScenario.choices.find((choice) => choice.id === "pay").cost === 250, "a home repair uses the home deductible");
 E.resolveScenario(laterBillLife, "pay");
 E.continueScenarioResult(laterBillLife);
+assert(laterBillLife.pendingScenario.id === "career-choice" && laterBillLife.pendingScenario.choices.length === 3, "a later career choice waits after the home repair");
+assert(laterBillLife.pendingScenario.choices.every((choice) => choice.pay != null && choice.hours != null && choice.training != null), "the career choice shows pay, hours, and training cost");
+assert(laterBillLife.pendingScenario.description.indexOf("not guaranteed") >= 0, "the career choice says the higher pay is not guaranteed");
+const keepCash = laterBillLife.checking + laterBillLife.savings + laterBillLife.emergency;
+const keepPay = laterBillLife.job.salary;
+E.resolveScenario(laterBillLife, "keep-job");
+E.continueScenarioResult(laterBillLife);
+assert(laterBillLife.job.salary === keepPay && laterBillLife.checking + laterBillLife.savings + laterBillLife.emergency === keepCash, "keeping the current job leaves pay and cash unchanged");
+assert(laterBillLife.pendingScenario.id === "family-choice" && laterBillLife.pendingScenario.choices.length === 3, "an optional family choice waits after the career choice");
+assert(laterBillLife.pendingScenario.choices.every((choice) => choice.change != null && choice.monthlyAfter != null), "the family choice shows the monthly cost change");
+const stayCost = E.expenseTotal(laterBillLife);
+E.resolveScenario(laterBillLife, "stay-household");
+E.continueScenarioResult(laterBillLife);
+assert(E.expenseTotal(laterBillLife) === stayCost && laterBillLife.flags.scenariosDone, "staying as you are leaves the monthly cost unchanged");
 const monthResult = E.advanceMonth(laterBillLife);
 assert(monthResult.ok && laterBillLife.flags.unpaidBills.length === 0 && laterBillLife.recent.some((line) => line.indexOf("delayed health bill came due") >= 0 && line.indexOf("$150") >= 0), "a delayed health bill comes due the next month");
+
+function reachCareer(life) {
+  E.advanceMonth(life);
+  reachRepair(life);
+  E.resolveScenario(life, "repair");
+  E.continueScenarioResult(life);
+  E.resolveScenario(life, "stay");
+  E.continueScenarioResult(life);
+  E.resolveScenario(life, "pay");
+  E.continueScenarioResult(life);
+  E.resolveScenario(life, "pay");
+  E.continueScenarioResult(life);
+}
+
+const betterLife = preparedLife("Better", cheaperHome, steadyJob, 0);
+betterLife.checking = 5000;
+reachCareer(betterLife);
+const betterBefore = betterLife.job.salary;
+const betterCash = betterLife.checking + betterLife.savings + betterLife.emergency;
+const betterOffer = betterLife.pendingScenario.choices.find((choice) => choice.id === "better-job");
+E.resolveScenario(betterLife, "better-job");
+E.continueScenarioResult(betterLife);
+assert(betterCash - (betterLife.checking + betterLife.savings + betterLife.emergency) === 1200, "applying for a better job charges the training cost");
+assert(betterLife.job.salary === betterBefore && betterLife.credentials.some((item) => item.name === "Harbor certificate"), "without a qualification, the higher pay does not start");
+assert(betterLife.scenarioResults.some((row) => row.choice === "better-job" && row.summary.indexOf("not guaranteed") >= 0), "the better-job result says the higher pay was not guaranteed");
+assert(betterOffer.pay > betterBefore && betterOffer.training === 1200, "the better job lists higher pay and a training cost");
+
+const changeLife = preparedLife("Change", cheaperHome, steadyJob, 0);
+changeLife.checking = 5000;
+reachCareer(changeLife);
+const changeTitle = changeLife.job.title;
+const changeCash = changeLife.checking + changeLife.savings + changeLife.emergency;
+E.resolveScenario(changeLife, "change-career");
+E.continueScenarioResult(changeLife);
+assert(changeLife.job.title !== changeTitle, "changing careers moves the player into a different role");
+assert(changeCash - (changeLife.checking + changeLife.savings + changeLife.emergency) === 800, "changing careers charges the training cost");
+
+const partnerLife = preparedLife("Partner", cheaperHome, steadyJob, 0);
+partnerLife.checking = 5000;
+reachCareer(partnerLife);
+E.resolveScenario(partnerLife, "keep-job");
+E.continueScenarioResult(partnerLife);
+const partnerOffer = partnerLife.pendingScenario.choices.find((choice) => choice.id === "partner");
+const childOffer = partnerLife.pendingScenario.choices.find((choice) => choice.id === "child");
+assert(partnerOffer.change < 0 && childOffer.change > 0, "sharing costs lowers the monthly cost and a child raises it");
+const partnerBefore = E.expenseTotal(partnerLife);
+E.resolveScenario(partnerLife, "partner");
+E.continueScenarioResult(partnerLife);
+assert(E.expenseTotal(partnerLife) === partnerOffer.monthlyAfter && E.expenseTotal(partnerLife) < partnerBefore, "sharing costs changes the monthly cost shown on the card");
+
+const childLife = preparedLife("Child", cheaperHome, steadyJob, 0);
+childLife.checking = 5000;
+reachCareer(childLife);
+E.resolveScenario(childLife, "keep-job");
+E.continueScenarioResult(childLife);
+const childBefore = E.expenseTotal(childLife);
+const childShown = childLife.pendingScenario.choices.find((choice) => choice.id === "child");
+E.resolveScenario(childLife, "child");
+E.continueScenarioResult(childLife);
+assert(childLife.children === 1 && E.expenseTotal(childLife) === childShown.monthlyAfter && E.expenseTotal(childLife) > childBefore, "taking on a child raises the monthly cost shown on the card");
+
+assert(longLife.report.savings != null && longLife.report.investments != null && longLife.report.homeEquity != null && longLife.report.monthlyCosts != null, "the retirement report records savings, investments, home equity, and monthly costs");
+assert(longLife.report.debt != null && longLife.report.note.indexOf("does not score") >= 0, "the retirement report includes remaining debt and does not score the life only by money");
+assert(longLife.report.earlierChoices.some((line) => line.indexOf("Career:") === 0) && longLife.report.earlierChoices.some((line) => line.indexOf("Household:") === 0), "the retirement report names earlier career and household choices");
 
 if (failed) {
   console.error(failed + " checks failed");

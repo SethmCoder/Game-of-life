@@ -322,8 +322,9 @@
           art.innerHTML = UI.picture(choice.id === "invest-leftover" ? "career" : choice.id === "save-leftover" ? "office" : "family");
           card.insertBefore(art, card.firstChild);
           card.querySelector(".muted").textContent = choice.note;
-          facts.push(["Monthly amount", E.money(choice.monthly)]);
+          facts.push(["Monthly pay", E.money(choice.pay)], ["Monthly costs", E.money(choice.costs)], ["Leftover", E.money(choice.leftover)], ["Monthly amount", E.money(choice.monthly)]);
           if (choice.id === "invest-leftover") facts.push(["What can happen", "The fund can fall"]);
+          if (choice.id !== "keep-checking") facts.push(["If pay or costs change", "The amount follows the leftover"]);
         } else if (scenario.id === "retire-plan") {
           facts.length = 0;
           const art = UI.el("<div class='choice-art'></div>");

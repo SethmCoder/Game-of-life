@@ -2105,16 +2105,32 @@
     };
   }
 
+  function monthlyPayOf(state) {
+    const gross = (state.job ? state.job.salary : 0) + (state.education && state.education.stipend ? state.education.stipend : 0);
+    return takeHome(state, gross).net;
+  }
+
+  function leftoverCash(state) {
+    const pay = Math.round(monthlyPayOf(state));
+    const costs = Math.round(expenseTotal(state));
+    const leftover = Math.max(0, pay - costs);
+    return { pay, costs, leftover, half: Math.round(leftover / 2) };
+  }
+
   function cashPlanPending(state) {
-    const monthly = 200;
+    const figures = leftoverCash(state);
+    const follow = "If pay or costs change later, this monthly amount follows the leftover.";
     return {
       id: "cash-plan",
       title: "What to do with leftover cash",
-      description: "Each month, pay can be left over after costs. Choose whether that leftover cash stays in checking, a set amount moves to savings, or a set amount is invested. Investing can fall. None of these is always the better choice.",
+      pay: figures.pay,
+      costs: figures.costs,
+      leftover: figures.leftover,
+      description: "Monthly pay is " + money(figures.pay) + ". Monthly costs are " + money(figures.costs) + ". " + money(figures.leftover) + " is left. Choose whether that leftover stays in checking, about half moves to savings, or about half is invested. If pay or costs change later, the monthly amount follows the leftover. Investing can fall. None of these is always the better choice.",
       choices: [
-        { id: "keep-checking", label: "Keep leftover cash in checking", monthly: 0, note: "Leftover pay stays in checking. No set monthly amount is moved." },
-        { id: "save-leftover", label: "Move a set amount to savings", monthly: monthly, note: "Each month, $200 moves from checking to ordinary savings when the cash is there." },
-        { id: "invest-leftover", label: "Invest a set amount", monthly: monthly, note: "Each month, $200 goes into a broad fund when the cash is there. The fund can fall." },
+        { id: "keep-checking", label: "Keep leftover cash in checking", monthly: 0, pay: figures.pay, costs: figures.costs, leftover: figures.leftover, note: "The leftover stays in checking. No monthly amount is moved." },
+        { id: "save-leftover", label: "Save about half", monthly: figures.half, pay: figures.pay, costs: figures.costs, leftover: figures.leftover, note: "Each month, about half of the leftover moves from checking to ordinary savings when the cash is there. " + follow },
+        { id: "invest-leftover", label: "Invest about half", monthly: figures.half, pay: figures.pay, costs: figures.costs, leftover: figures.leftover, note: "Each month, about half of the leftover goes into a broad fund when the cash is there. The fund can fall. " + follow },
       ],
     };
   }
@@ -2123,11 +2139,14 @@
     const pending = cashPlanPending(state);
     const picked = pending.choices.find((item) => item.id === choice) || pending.choices[0];
     state.flags.cashPlan = picked.id;
-    state.flags.laterSave = picked.id === "save-leftover" ? picked.monthly : 0;
-    state.flags.laterInvest = picked.id === "invest-leftover" ? picked.monthly : 0;
+    state.flags.laterSaveHalf = picked.id === "save-leftover";
+    state.flags.laterInvestHalf = picked.id === "invest-leftover";
+    state.flags.laterSave = 0;
+    state.flags.laterInvest = 0;
     const because = [
-      picked.id === "keep-checking" ? "Leftover cash stayed in checking." : picked.label + " moves " + money(picked.monthly) + " each month.",
-      picked.id === "invest-leftover" ? "A fund can fall. Investing is not a guaranteed gain." : "The monthly amount is " + money(picked.monthly) + ".",
+      picked.id === "keep-checking" ? "Leftover cash stayed in checking." : picked.label + " moves " + money(picked.monthly) + " this month, about half of the " + money(picked.leftover) + " left after costs.",
+      picked.id === "invest-leftover" ? "A fund can fall. Investing is not a guaranteed gain." : "Pay " + money(picked.pay) + ", costs " + money(picked.costs) + ", leftover " + money(picked.leftover) + ".",
+      picked.id === "keep-checking" ? "The monthly amount is " + money(0) + "." : "If pay or costs change later, the monthly amount follows the leftover.",
     ];
     return {
       title: "What to do with leftover cash",
@@ -2214,7 +2233,8 @@
   }
 
   function applyYearPlan(state) {
-    const saveAmount = (state.flags.extraSave || 0) + (state.flags.laterSave || 0);
+    const half = leftoverCash(state).half;
+    const saveAmount = (state.flags.extraSave || 0) + (state.flags.laterSaveHalf ? half : (state.flags.laterSave || 0));
     if (saveAmount) {
       const move = Math.min(saveAmount, state.checking);
       if (move > 0) {
@@ -2222,7 +2242,7 @@
         state.savings = round(state.savings + move);
       }
     }
-    const investAmount = (state.flags.extraInvest || 0) + (state.flags.laterInvest || 0);
+    const investAmount = (state.flags.extraInvest || 0) + (state.flags.laterInvestHalf ? half : (state.flags.laterInvest || 0));
     if (investAmount) {
       const amount = Math.min(investAmount, state.checking);
       if (amount > 0) invest(state, "index", amount);
@@ -2246,8 +2266,8 @@
     if (state.flags.familyChoice === "partner") lines.push("Household: shared costs with a partner.");
     else if (state.flags.familyChoice === "child") lines.push("Household: took on a child.");
     else if (state.flags.familyChoice === "stay-household") lines.push("Household: stayed as it was.");
-    if (state.flags.cashPlan === "save-leftover") lines.push("Leftover cash: moved $200 a month to ordinary savings.");
-    else if (state.flags.cashPlan === "invest-leftover") lines.push("Leftover cash: invested $200 a month. The fund can fall.");
+    if (state.flags.cashPlan === "save-leftover") lines.push("Leftover cash: saved about half each month in ordinary savings. The amount follows the leftover.");
+    else if (state.flags.cashPlan === "invest-leftover") lines.push("Leftover cash: invested about half each month. The amount follows the leftover. The fund can fall.");
     else if (state.flags.cashPlan === "keep-checking") lines.push("Leftover cash: kept in checking.");
     if (state.flags.housingYears === "buy-home") lines.push("Later housing: bought a home. Buying was not treated as always better.");
     else if (state.flags.housingYears === "keep-rent") lines.push("Later housing: kept renting.");

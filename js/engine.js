@@ -1445,22 +1445,50 @@
     };
   }
 
+  function carPolicy(state) {
+    if (!state.policy || state.policy.deductible == null) return null;
+    if (state.policy.kind === "health" || state.policy.kind === "home") return null;
+    return state.policy;
+  }
+
+  function replacementPrice(state) {
+    const car = state.vehicles && state.vehicles[0];
+    const listing = car && car.id ? C.vehicles.find((item) => item.id === car.id) : null;
+    const base = listing || carListing("hatchback") || C.vehicles[0];
+    return Math.round(base.price * ((state.economy && state.economy.priceLevel) || 1));
+  }
+
   function repairQuote(state, choice) {
     const car = state.vehicles[0];
-    const bill = choice === "replace" ? 1800 : choice === "delay" ? 140 : 900;
-    const deductible = state.policy && state.policy.deductible != null ? state.policy.deductible : null;
+    const policy = carPolicy(state);
+    const deductible = policy ? policy.deductible : null;
+    if (choice === "replace") {
+      const price = replacementPrice(state);
+      const damaged = car && car.value > 0 ? round(car.value * 0.55) : round(price * 0.4);
+      let covers = 0;
+      if (policy) covers = Math.min(price, Math.max(0, damaged - policy.deductible));
+      else if (car && (car.insurance || 0) >= 90) covers = 200;
+      const cost = Math.max(0, price - covers);
+      return { cost, insured: covers > 0, bill: price, price, covers, deductible, kind: "replace" };
+    }
+    const bill = choice === "delay" ? 140 : 900;
     let cost = bill;
     let insured = false;
-    if (deductible != null && choice !== "delay") {
-      cost = Math.min(bill, deductible);
+    let covers = 0;
+    if (policy && choice !== "delay") {
+      cost = Math.min(bill, policy.deductible);
+      covers = Math.max(0, bill - cost);
       insured = true;
     } else {
       const covered = car ? (car.insurance || 0) >= 90 : (state.housing && state.housing.insurance || 0) >= 40;
-      if (covered && choice !== "delay") cost -= choice === "replace" ? 200 : 180;
+      if (covered && choice !== "delay") {
+        covers = 180;
+        cost -= covers;
+      }
       insured = covered;
     }
     if (choice === "delay" && car && car.reliability < 60) cost += 80;
-    return { cost: Math.max(80, cost), insured, bill, deductible };
+    return { cost: Math.max(80, cost), insured, bill, covers, deductible, kind: choice };
   }
 
   function repairChoiceScenario(state, choice) {
@@ -1479,11 +1507,16 @@
     if (!paid.used || paid.used.emergency < quote.cost) stress += 2;
     if (choice === "delay" && state.vehicles[0]) state.vehicles[0].reliability = clamp((state.vehicles[0].reliability || 50) - 8, 0, 100);
     if (choice === "repair" && state.vehicles[0]) state.vehicles[0].condition = clamp((state.vehicles[0].condition || 50) + 6, 0, 100);
+    if (choice === "replace" && state.vehicles[0]) {
+      state.vehicles[0].value = state.vehicles[0].leased ? 0 : quote.price;
+      state.vehicles[0].condition = clamp(Math.max(state.vehicles[0].condition || 50, 72), 0, 100);
+      state.vehicles[0].reliability = clamp(Math.max(state.vehicles[0].reliability || 50, 70), 0, 100);
+    }
     state.stress = clamp(state.stress + stress, 0, 100);
     const cashChange = round((state.checking + state.savings + state.emergency) - (before.checking + before.savings + before.emergency) - (paid.card || 0));
     const because = [
       choice === "replace" ? "Replacing the car cost more now and avoided keeping the damaged one." : choice === "delay" ? "Delaying kept more cash now. The car's reliability fell, so the next problem can cost more." : "Repairing kept the current car and paid the repair bill.",
-      quote.deductible != null ? "The policy deductible is " + money(quote.deductible) + ". The bill was " + money(quote.bill) + ", and the amount paid was " + money(quote.cost) + "." : quote.insured ? "Insurance on the current car or home lowered the bill." : "The current insurance did not lower this bill.",
+      choice === "replace" ? "The replacement price was " + money(quote.price) + ". Insurance covered " + money(quote.covers || 0) + ". Cash due was " + money(quote.cost) + "." : quote.deductible != null ? "The car policy deductible is " + money(quote.deductible) + ". The repair bill was " + money(quote.bill) + ", and the amount paid was " + money(quote.cost) + "." : quote.insured ? "Insurance on the current car or home lowered the bill." : "The current insurance did not lower this bill.",
       paid.used && paid.used.emergency > 0 ? "Emergency savings paid " + money(paid.used.emergency) + " of the bill." : "There was no emergency fund for this bill.",
       paid.from ? "The bill was paid from " + paid.from + "." : "",
     ].filter(Boolean);
@@ -1492,6 +1525,8 @@
       kind: "setback",
       choice,
       cost: quote.cost,
+      price: quote.price || null,
+      covers: quote.covers || 0,
       cashChange,
       stressChange: state.stress - before.stress,
       paidFrom: paid.from,
@@ -1503,17 +1538,57 @@
   function startLaterScenarios(state) {
     if (state.flags.scenariosDone || state.pendingScenario) return null;
     if (!state.job || state.monthsLived < 1) return null;
+    const repair = repairQuote(state, "repair");
+    const replace = repairQuote(state, "replace");
+    const delay = repairQuote(state, "delay");
     state.pendingScenario = {
       id: "repair-choice",
       title: "Car repair",
-      description: "The car needs work after the choices already made. Repair it, replace it, or delay. The deductible and savings change what this costs now.",
+      description: "The car needs work after the choices already made. Repair it, replace it, or delay. A repair can use the car deductible. Replacing the car uses the replacement price, minus what insurance covers. The deductible is not the price of a new car.",
       choices: [
-        { id: "repair", label: "Repair it", cost: repairQuote(state, "repair").cost, bill: repairQuote(state, "repair").bill },
-        { id: "replace", label: "Replace it", cost: repairQuote(state, "replace").cost, bill: repairQuote(state, "replace").bill },
-        { id: "delay", label: "Delay the repair", cost: repairQuote(state, "delay").cost, bill: repairQuote(state, "delay").bill },
+        { id: "repair", label: "Repair it", cost: repair.cost, bill: repair.bill, covers: repair.covers || 0 },
+        { id: "replace", label: "Replace it", cost: replace.cost, bill: replace.price, price: replace.price, covers: replace.covers || 0 },
+        { id: "delay", label: "Delay the repair", cost: delay.cost, bill: delay.bill },
       ],
     };
     return { ok: true, paused: true, message: state.pendingScenario.title };
+  }
+
+  function promotionOffer(state) {
+    const job = state.job || { title: "Current job", salary: 0, hours: 0, benefits: false };
+    const commute = (state.housing && state.housing.commute) || 0;
+    return {
+      title: job.title && /senior|lead|manager/i.test(job.title) ? job.title : "Promotion",
+      pay: Math.round((job.salary || 0) * 1.12),
+      hours: (job.hours || 32) + 4,
+      commute: commute + 8,
+      benefits: true,
+    };
+  }
+
+  function promotionScenario(state, choice) {
+    const offer = promotionOffer(state);
+    const before = { salary: state.job ? state.job.salary : 0, hours: state.job ? state.job.hours : 0, stress: state.stress, commute: (state.housing && state.housing.commute) || 0 };
+    if (choice === "promote" && state.job) {
+      state.job.salary = offer.pay;
+      state.job.hours = offer.hours;
+      state.job.benefits = true;
+      state.job.title = offer.title === "Promotion" ? state.job.title : offer.title;
+      if (state.housing) state.housing.commute = offer.commute;
+      state.stress = clamp(state.stress + 2, 0, 100);
+    }
+    const because = choice === "promote"
+      ? ["The promotion raised pay from " + money(before.salary) + " to " + money(state.job.salary) + " a month.", "Hours went from " + before.hours + " to " + state.job.hours + " a week, and the commute went from " + before.commute + " to " + ((state.housing && state.housing.commute) || before.commute) + " minutes.", "Benefits are now included.", "Higher pay is not always the better choice if the hours or commute are worse."]
+      : ["The current job stayed at " + money(before.salary) + " a month, " + before.hours + " hours a week, and a " + before.commute + "-minute commute.", "Benefits stayed " + (state.job && state.job.benefits ? "included" : "not included") + ".", "Keeping the current job is not always the better choice if the promotion's pay or benefits matter more."];
+    return {
+      title: "Job or promotion",
+      kind: "opportunity",
+      choice,
+      cashChange: 0,
+      stressChange: state.stress - before.stress,
+      because,
+      summary: "Job choice: " + (choice === "promote" ? "accepted the promotion" : "kept the current job") + ". " + because.join(" "),
+    };
   }
 
   function resolveScenario(state, choiceId) {
@@ -1522,22 +1597,38 @@
     if ((pending.id === "repair-choice" || pending.id === "repair") && choiceId && ["repair", "replace", "delay"].indexOf(choiceId) < 0) {
       return { ok: false, message: "Choose repair, replace, or delay." };
     }
-    const result = pending.id === "repair-choice" || pending.id === "repair" ? repairChoiceScenario(state, choiceId || "repair") : opportunityScenario(state);
+    let result;
+    if (pending.id === "repair-choice" || pending.id === "repair") result = repairChoiceScenario(state, choiceId || "repair");
+    else if (pending.id === "promotion-choice") result = promotionScenario(state, choiceId === "promote" ? "promote" : "stay");
+    else result = opportunityScenario(state);
     state.scenarioResults = state.scenarioResults || [];
     state.scenarioResults.push(result);
     log(state, result.summary);
     note(state, result.summary);
     state.pendingScenario = null;
+    state.scenarioResult = result;
     if (pending.id === "repair" || pending.id === "repair-choice") {
+      const offer = promotionOffer(state);
+      const job = state.job || {};
+      const commute = (state.housing && state.housing.commute) || 0;
       state.pendingScenario = {
-        id: "opportunity",
-        title: "Raise and side income",
-        description: "A raise and a short side job are available. The amount depends on job stability, skills, hours, and the commute from the current home.",
+        id: "promotion-choice",
+        title: "Job or promotion",
+        description: "A promotion is available beside the current job. Compare pay, hours, commute, and benefits. Higher pay is not always the better choice.",
+        choices: [
+          { id: "stay", label: "Keep the current job", pay: job.salary || 0, hours: job.hours || 0, commute, benefits: !!job.benefits },
+          { id: "promote", label: "Take the promotion", pay: offer.pay, hours: offer.hours, commute: offer.commute, benefits: offer.benefits },
+        ],
       };
       return { ok: true, message: result.summary, result, next: true };
     }
     state.flags.scenariosDone = true;
     return { ok: true, message: result.summary, result, next: false };
+  }
+
+  function continueScenarioResult(state) {
+    state.scenarioResult = null;
+    return { ok: true, message: state.pendingScenario ? "The next decision is ready." : "The later choices are in place." };
   }
 
   function carListing(category) {
@@ -1724,8 +1815,8 @@
             subtitle: placeName[sale.neighborhood] || sale.neighborhood,
             facts: [
               ["Price", money(price)],
-              ["Deposit now", money(down + closing)],
-              ["Payment", money(payment) + " a month"],
+              ["Down payment", money(down)],
+              ["Closing costs", money(closing)],
               ["Monthly cost", money(monthly)],
               ["Commute", sale.commute + " min"],
             ],
@@ -1733,11 +1824,15 @@
         }
       }
       const buyOption = options.find((option) => option.id.indexOf("buy-") === 0);
+      if (buyOption) {
+        buyOption.subtitle = "Buying is not always better";
+        buyOption.note = "Buying uses a down payment now. The monthly cost can be higher than rent, and buying is not always better.";
+      }
       const shown = options.filter((option) => option.id === "stay" || option.id === "roommates" || option.id === "family" || (buyOption && option.id === buyOption.id));
       return {
         kind: "home",
         title: "Where will you live?",
-        teach: "Renting alone keeps the space to yourself and costs more each month. Roommates split the rent and share the rooms. Living with family usually costs less and can mean a longer commute. Buying uses a deposit and adds a mortgage, taxes, insurance, and maintenance. A lower monthly rent is not the same as a lower long-term cost." + buyNote + (buyOption ? "" : " Buying is listed only when the deposit and closing costs can be paid now.") + " Neither choice is always the better one.",
+        teach: "Renting alone keeps the space to yourself and costs more each month. Roommates split the rent and share the rooms. Living with family usually costs less and can mean a longer commute. Buying uses a deposit and adds a mortgage, taxes, insurance, and maintenance. A lower monthly rent is not the same as a lower long-term cost." + buyNote + (buyOption ? " The buy card is beside the rent cards. Buying is not always better." : " Buying is listed only when the deposit and closing costs can be paid now.") + " Neither choice is always the better one.",
         options: shown,
       };
     }
@@ -1745,11 +1840,11 @@
       return {
         kind: "insurance",
         title: "Which insurance?",
-        teach: "A higher premium costs more each month and usually comes with a lower deductible. The deductible is what you pay when a covered bill arrives. A cheaper policy is not always the lower cost after a repair. None of these is always the better policy.",
+        teach: "Each policy covers one thing: the car, health care, or the home. The premium is the monthly price. The deductible is what you pay when that policy covers a bill. A car deductible can lower a repair. It is not the price of a new car. None of these is always the better policy.",
         options: [
-          { id: "ins-basic", title: "Basic", subtitle: "Lower premium", facts: [["Premium", money(28) + " a month"], ["Deductible", money(800)], ["Monthly cost", money(28)]] },
-          { id: "ins-standard", title: "Standard", subtitle: "Middle premium", facts: [["Premium", money(62) + " a month"], ["Deductible", money(400)], ["Monthly cost", money(62)]] },
-          { id: "ins-full", title: "Fuller", subtitle: "Higher premium", facts: [["Premium", money(110) + " a month"], ["Deductible", money(150)], ["Monthly cost", money(110)]] },
+          { id: "ins-car", title: "Car insurance", subtitle: "Covers the car", facts: [["Policy", "Car"], ["Premium", money(62) + " a month"], ["Deductible", money(400)], ["Monthly cost", money(62)]] },
+          { id: "ins-health", title: "Health insurance", subtitle: "Covers health care", facts: [["Policy", "Health"], ["Premium", money(47) + " a month"], ["Deductible", money(250)], ["Monthly cost", money(47)]] },
+          { id: "ins-home", title: "Home insurance", subtitle: "Covers the home", facts: [["Policy", "Home"], ["Premium", money(22) + " a month"], ["Deductible", money(500)], ["Monthly cost", money(22)]] },
         ],
       };
     }
@@ -1769,6 +1864,7 @@
             ["Hours", listing.hours + " a week"],
             ["Stability", listing.stability === "steady" ? "Steady" : "Market"],
             ["Commute", ((state.housing && state.housing.commute) || 0) + " min"],
+            ["Benefits", listing.title === "Medical assistant" || listing.benefits ? "Included" : "Not included"],
           ],
         });
       });
@@ -1796,7 +1892,7 @@
       return {
         kind: "job",
         title: "Which work?",
-        teach: "The cards differ in pay, hours, and whether the job is listed as steady or market. A steady listing is not a promise that the job lasts. Higher pay can come with a different schedule. The commute is the one from the home already chosen. Neither job is always the better one.",
+        teach: "The cards differ in pay, hours, commute, and benefits. A steady listing is not a promise that the job lasts. Higher pay can come with a different schedule or no benefits. The commute is the one from the home already chosen. Neither job is always the better one.",
         options: options.slice(0, 4),
       };
     }
@@ -1994,13 +2090,14 @@
       }
     } else if (decision.kind === "insurance") {
       const policies = {
-        "ins-basic": { name: "Basic", premium: 28, deductible: 800 },
-        "ins-standard": { name: "Standard", premium: 62, deductible: 400 },
-        "ins-full": { name: "Fuller", premium: 110, deductible: 150 },
+        "ins-car": { name: "Car insurance", kind: "car", premium: 62, deductible: 400 },
+        "ins-health": { name: "Health insurance", kind: "health", premium: 47, deductible: 250 },
+        "ins-home": { name: "Home insurance", kind: "home", premium: 22, deductible: 500 },
       };
       state.policy = policies[choiceId];
+      if (!state.policy) return { ok: false, message: "Choose car, health, or home insurance." };
       state.flags.openingInsurance = choiceId;
-      log(state, "Chose the " + state.policy.name + " policy.");
+      log(state, "Chose " + state.policy.name + ".");
       result = { ok: true, message: state.policy.name + " costs " + money(state.policy.premium) + " a month. The deductible is " + money(state.policy.deductible) + "." };
     } else if (choiceId === "keep-gap") {
       state.flags.openingJob = "gap";
@@ -2015,6 +2112,7 @@
       if (!listing) return { ok: false, message: "That job is not listed." };
       const pay = Math.round((listing.salaryMin + listing.salaryMax) / 2);
       hire(state, listing, pay, false);
+      if (listing.title === "Medical assistant") state.job.benefits = true;
       state.flags.openingJob = choiceId;
       result = { ok: true, message: "Started as " + listing.title + " at " + money(pay) + " a month." };
     }
@@ -2045,8 +2143,9 @@
   function nextStep(state) {
     if (state.ended) return { short: "Read the report", title: "This life has ended", detail: "Open the lifetime report. It uses only what this life recorded.", view: "Overview", action: "report" };
     if (state.openingResult) return { short: "See what changed", title: "What that choice changed", detail: state.openingResult.lines.join(" "), view: "Decision", action: "opening" };
+    if (state.scenarioResult) return { short: "See what changed", title: state.scenarioResult.title, detail: state.scenarioResult.summary, view: "Decision", action: "opening" };
     if (openingDecision(state)) return { short: "Make the choice", title: openingDecision(state).title, detail: openingDecision(state).teach, view: "Decision", action: "opening" };
-    if (state.pendingScenario) return { short: "See what happened", title: state.pendingScenario.title, detail: state.pendingScenario.description, view: "Events", action: "scenario" };
+    if (state.pendingScenario) return { short: "Make the choice", title: state.pendingScenario.title, detail: state.pendingScenario.description, view: "Decision", action: "scenario" };
     if (state.pending) return { short: "Decide the event", title: "A decision is waiting", detail: state.pending.title + ". The calendar stays paused until you choose. Each option changes money, time, or a relationship.", view: "Events", action: "event" };
     if (state.interview) return { short: "Finish the interview", title: "The interview is open", detail: "Answer the current question. The employer scores the answers together with the labor market. One answer is not always the best one.", view: "Career", action: "interview" };
     if (state.offer) return { short: "Decide the offer", title: "A job offer is open", detail: "You can negotiate, accept, or decline. Accepting changes this month's pay and hours. Declining keeps the search open.", view: "Career" };
@@ -2265,8 +2364,8 @@
   }
 
     root.LifeEngine = {
-    finishLife, nextStep, lesson, openingDecision, chooseOpening, continueOpening, budgetSnapshot, adjustBudget, withdrawProgram, changeMajor, applyScholarship,
-    refinanceMortgage, returnLease, retire, withdrawRetirement, payCard, resolveScenario,
+    finishLife, nextStep, lesson, openingDecision, chooseOpening, continueOpening, continueScenarioResult, budgetSnapshot, adjustBudget, withdrawProgram, changeMajor, applyScholarship,
+    refinanceMortgage, returnLease, retire, withdrawRetirement, payCard, resolveScenario, repairQuote,
     MONTHS, money, moneyExact, round, createLife, advance, advanceMonth, resolveEvent,
     applyProgram, startInterview, answerInterview, negotiate, acceptOffer, quitJob,
     buyVehicle, sellVehicle, rentHome, buyHome, sellHome, extraMortgage, transfer,

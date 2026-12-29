@@ -53,16 +53,20 @@
 
   function livingCosts(state) {
     const loc = locOf(state);
+    const prices = (state.economy && state.economy.priceLevel) || 1;
     const shared = state.flags && state.flags.sharedCosts ? 0.7 : 1;
-    const housing = (state.housing ? (state.housing.rent || state.housing.mortgage || 0) + (state.housing.utilities || 0) + (state.housing.insurance || 0) + (state.housing.maintenance || 0) + (state.housing.tax || 0) : 0) * shared;
+    const rent = state.housing ? (state.housing.rent || 0) * prices : 0;
+    const mortgage = state.housing ? (state.housing.mortgage || 0) : 0;
+    const housingOther = state.housing ? ((state.housing.utilities || 0) + (state.housing.insurance || 0) + (state.housing.maintenance || 0) + (state.housing.tax || 0)) * prices : 0;
+    const housing = (rent + mortgage + housingOther) * shared;
     const foodLevel = state.budget && state.budget.food ? state.budget.food : 1;
     const spendLevel = state.budget && state.budget.spend ? state.budget.spend : 1;
-    const food = 280 * loc.col * (state.household || 1) * foodLevel * (state.flags && state.flags.sharedCosts ? 0.85 : 1);
-    const transport = state.vehicles.length ? state.vehicles.reduce((sum, v) => sum + v.fuel + v.insurance + 25, 0) : 70 * loc.col;
-    const health = 40 * loc.col + (state.age > 64 ? 90 : 0) + policyPremiums(state);
-    const lifestyle = 80 * loc.col * spendLevel;
+    const food = 280 * loc.col * prices * (state.household || 1) * foodLevel * (state.flags && state.flags.sharedCosts ? 0.85 : 1);
+    const transport = (state.vehicles.length ? state.vehicles.reduce((sum, v) => sum + v.fuel + v.insurance + 25, 0) : 70 * loc.col) * prices;
+    const health = (40 * loc.col + (state.age > 64 ? 90 : 0) + policyPremiums(state)) * prices;
+    const lifestyle = 80 * loc.col * spendLevel * prices;
     const tuition = state.education && state.education.enrolled ? state.education.tuition : 0;
-    const family = (state.children || 0) * 420 * loc.col;
+    const family = (state.children || 0) * 420 * loc.col * prices;
     return {
       housing: round(housing),
       food: round(food),
@@ -296,7 +300,7 @@
       employer: listing.employer,
       industry: listing.industry,
       occupationId: listing.occupationId,
-      salary: Math.round(salary),
+      salary: Math.round(salary * ((state.economy && state.economy.priceLevel) || 1)),
       hours: listing.hours,
       benefits: listing.benefits,
       vacation: listing.vacation,
@@ -1084,6 +1088,10 @@
     if (state.month > 12) { state.month = 1; state.year += 1; state.age += 1; }
     state.monthsLived += 1;
     state.credit.months += 1;
+    const priceFactor = 1 + ((state.economy.inflation || 0.025) / 12);
+    state.economy.priceLevel = Math.round(((state.economy.priceLevel || 1) * priceFactor) * 1e6) / 1e6;
+    if (state.job && state.job.salary) state.job.salary = round(state.job.salary * priceFactor);
+    if (state.education && state.education.stipend) state.education.stipend = round(state.education.stipend * priceFactor);
 
     let gross = 0;
     if (state.job) gross += state.job.salary;
@@ -1260,6 +1268,12 @@
     const later = startLaterScenarios(state);
     if (later) return later;
 
+    if (state.flags.retirePlanDone && state.age >= 65) {
+      if (!state.flags.retired) retire(state);
+      endLife(state);
+      return { ok: true, paused: true, ended: true, message: "This life has ended." };
+    }
+
     const years = startYearChoices(state);
     if (years) return years;
 
@@ -1339,6 +1353,7 @@
       goals: state.achievements.slice(),
       timeline: state.timeline.slice(0, 24),
       scenarios: (state.scenarioResults || []).map((row) => row.summary),
+      cash: state.checking,
       savings: state.savings,
       investments: round(state.investments.reduce((sum, row) => sum + row.value, 0)),
       homeEquity: homeEquity(state),
@@ -1947,37 +1962,76 @@
     return homes.sort((a, b) => a.price - b.price)[0] || C.housing.find((home) => home.price);
   }
 
+  function cashOnHand(state) {
+    return round((state.checking || 0) + (state.savings || 0) + (state.emergency || 0));
+  }
+
+  function mortgageBalanceAfter(principal, annualRate, years, paidMonths) {
+    const payment = mortgagePayment(principal, annualRate, years);
+    const rate = annualRate / 12;
+    let balance = principal;
+    for (let i = 0; i < paidMonths; i += 1) {
+      const interest = balance * rate;
+      balance = Math.max(0, balance + interest - payment);
+    }
+    return round(balance);
+  }
+
+  function fiveYearCash(state, months, openingSpend, housingNow, housingThen) {
+    const gross = (state.job ? state.job.salary : 0) + (state.education && state.education.stipend ? state.education.stipend : 0);
+    const pay = takeHomePay(state, gross).net;
+    const surplus = pay - expenseTotal(state) + housingNow - housingThen;
+    return round(cashOnHand(state) - openingSpend + surplus * months);
+  }
+
   function rentBuyPending(state) {
     const years = 5;
     const months = years * 12;
-    const rentNow = state.housing ? (state.housing.rent || 0) : 0;
-    const rentMonthly = state.flags.sharedCosts ? round(rentNow * 0.7) : rentNow;
-    const rentTotal = round(rentMonthly * months);
+    const cashNow = cashOnHand(state);
+    const prices = (state.economy && state.economy.priceLevel) || 1;
+    const shared = state.flags && state.flags.sharedCosts ? 0.7 : 1;
+    const housingNow = livingCosts(state).housing;
+    const rentNow = state.housing ? (state.housing.rent || 0) * prices : 0;
+    const rentMonthly = round(rentNow * shared);
+    const rentHousing = round((rentNow + ((state.housing && state.housing.utilities) || 0) * prices) * shared);
+    const rentSpent = round(rentMonthly * months);
     if (state.ownedHome) {
-      const ownMonthly = round((state.housing.mortgage || 0) + (state.housing.tax || 0) + (state.housing.insurance || 0) + (state.housing.maintenance || 0) + (state.housing.utilities || 0));
-      const ownTotal = round(ownMonthly * months);
+      const mortgage = state.debts.find((debt) => debt.kind === "mortgage");
+      const ownMonthly = round(((state.housing.mortgage || 0) + ((state.housing.tax || 0) + (state.housing.insurance || 0) + (state.housing.maintenance || 0)) * prices) * shared);
+      const ownSpent = round(ownMonthly * months);
+      const equity = mortgage ? round(Math.max(0, state.ownedHome.value - mortgageBalanceAfter(mortgage.balance, mortgage.rate, mortgage.years || 30, months))) : round(state.ownedHome.value);
+      const keepLeft = fiveYearCash(state, months, 0, housingNow, housingNow);
+      const sellRent = rentMonthly || round(980 * prices * shared);
+      const sellLeft = fiveYearCash(state, months, -equity, housingNow, rentHousing);
       return {
         id: "rent-buy",
         title: "Rent or keep the home?",
-        description: "Compare five years of keeping this home with five years of selling and renting. The home total includes the mortgage. Buying or keeping a home is not always better.",
+        description: "Compare five years of keeping this home with five years of selling and renting. Each card shows cash spent and what the choice leaves, including home equity or the cash a renter still holds. Cash left uses the current pay and current costs. Prices and pay can still change. Buying or keeping a home is not always better.",
+        cashNow,
         choices: [
-          { id: "keep-home", label: "Keep this home", monthly: ownMonthly, years, total: ownTotal, mortgage: state.housing.mortgage || 0, note: "The mortgage, tax, insurance, and upkeep continue." },
-          { id: "sell-rent", label: "Sell and rent", monthly: rentMonthly || 980, years, total: round((rentMonthly || 980) * months), mortgage: 0, note: "Selling ends the mortgage. Renting is not always cheaper." },
+          { id: "keep-home", label: "Keep this home", monthly: ownMonthly, years, cashSpent: ownSpent, cashLeft: keepLeft, equity, leavesWith: round(keepLeft + equity), mortgage: state.housing.mortgage || 0, note: "Mortgage payments are cash spent, and part of them can become home equity. The cash left is not the whole result." },
+          { id: "sell-rent", label: "Sell and rent", monthly: sellRent, years, cashSpent: round(sellRent * months), cashLeft: sellLeft, equity: 0, leavesWith: sellLeft, mortgage: 0, note: "Selling turns home equity into cash. Rent is then cash spent. The renter keeps the cash that remains, and has no home equity." },
         ],
       };
     }
     const listing = saleListing(state);
     const offer = listing ? mortgageOffers(state, listing.id)[0] : null;
-    const buyMonthly = offer ? round(offer.payment + listing.utilities + listing.insurance + listing.maintenance + (offer.price * listing.taxRate / 12)) : 0;
-    const buyTotal = offer ? round(offer.due + buyMonthly * months) : 0;
+    const ownMonthly = offer ? round((offer.payment + (listing.insurance + listing.maintenance + offer.price * listing.taxRate / 12) * prices) * shared) : 0;
+    const buyHousing = offer ? round((offer.payment + (listing.utilities + listing.insurance + listing.maintenance + offer.price * listing.taxRate / 12) * prices) * shared) : housingNow;
+    const buySpent = offer ? round(offer.due + ownMonthly * months) : 0;
+    const principal = offer ? offer.price - offer.down : 0;
+    const equity = offer ? round(Math.max(0, offer.price - mortgageBalanceAfter(principal, offer.rate, offer.years, months))) : 0;
+    const rentLeft = fiveYearCash(state, months, 0, housingNow, housingNow);
+    const buyLeft = offer ? fiveYearCash(state, months, offer.due, housingNow, buyHousing) : cashNow;
     return {
       id: "rent-buy",
       title: "Rent or buy?",
-      description: "Compare five years of renting with five years of buying, including the mortgage. Buying is not always better.",
+      description: "Compare five years of renting with five years of buying. Cash spent and what each choice leaves are both shown. The down payment becomes home equity, not money that simply disappears. The renter still holds the cash that remains. Cash left uses the current pay and current costs. Prices and pay can still change. Buying is not always better.",
       homeId: listing ? listing.id : null,
+      cashNow,
       choices: [
-        { id: "keep-rent", label: "Keep renting", monthly: rentMonthly, years, total: rentTotal, mortgage: 0, note: "Rent continues. The five-year total is the rent paid." },
-        { id: "buy-home", label: "Buy a home", monthly: buyMonthly, years, total: buyTotal, mortgage: offer ? offer.payment : 0, down: offer ? offer.due : 0, note: "The five-year total includes the down payment, closing costs, and the mortgage. Buying is not always better." },
+        { id: "keep-rent", label: "Keep renting", monthly: rentMonthly, years, cashSpent: rentSpent, cashLeft: rentLeft, equity: 0, leavesWith: rentLeft, mortgage: 0, note: "Rent is cash spent. After five years the renter still holds the cash that remains, and has no home equity." },
+        { id: "buy-home", label: "Buy a home", monthly: ownMonthly, years, cashSpent: buySpent, cashLeft: buyLeft, equity, leavesWith: round(buyLeft + equity), mortgage: offer ? offer.payment : 0, down: offer ? offer.due : 0, note: "Cash spent includes the down payment, closing costs, and five years of mortgage payments. Home equity is the home value minus the mortgage still owed. Buying is not always better." },
       ],
     };
   }
@@ -1986,7 +2040,11 @@
     const pending = rentBuyPending(state);
     const picked = pending.choices.find((item) => item.id === choice) || pending.choices[0];
     const before = state.checking + state.savings;
-    const because = ["Five-year rent total " + money(pending.choices[0].total) + ". Five-year buy or keep total " + money(pending.choices[1].total) + ", including the mortgage where one applies.", "Buying is not always better."];
+    const because = [
+      pending.choices[0].label + " spends " + money(pending.choices[0].cashSpent) + " and leaves " + money(pending.choices[0].leavesWith) + ".",
+      pending.choices[1].label + " spends " + money(pending.choices[1].cashSpent) + " and leaves " + money(pending.choices[1].leavesWith) + ", including home equity of " + money(pending.choices[1].equity) + ".",
+      "Buying is not always better.",
+    ];
     state.flags.housingYears = picked.id;
     if (picked.id === "buy-home") {
       const bought = buyHome(state, pending.homeId, "mortgage-30");
@@ -2048,7 +2106,7 @@
   function workAgainPending(state) {
     const listings = C.jobs.filter((job) => job.location === state.location && job.education === "none" && job.experience === 0).slice(0, 2);
     const choices = listings.map((listing) => {
-      const pay = Math.round((listing.salaryMin + listing.salaryMax) / 2);
+      const pay = Math.round(((listing.salaryMin + listing.salaryMax) / 2) * ((state.economy && state.economy.priceLevel) || 1));
       return { id: listing.id, label: listing.title, pay, hours: listing.hours, employer: listing.employer, note: "Pay is not guaranteed to rise later." };
     });
     choices.push({ id: "keep-looking", label: "Keep looking", pay: 0, hours: 0, employer: "No job yet", note: "No wages start. The search can come back later." });
@@ -2069,9 +2127,9 @@
       because.push("The search stayed open. No wages started.");
     } else {
       const listing = C.jobs.find((job) => job.id === picked.id);
-      hire(state, listing, picked.pay, false);
+      hire(state, listing, Math.round((listing.salaryMin + listing.salaryMax) / 2), false);
       state.flags.jobSearchMonth = null;
-      because.push("Started as " + listing.title + " at " + money(picked.pay) + " a month and " + listing.hours + " hours a week.");
+      because.push("Started as " + listing.title + " at " + money(state.job.salary) + " a month and " + listing.hours + " hours a week.");
     }
     return {
       title: "Work after the job ended",

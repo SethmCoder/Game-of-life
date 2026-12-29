@@ -362,7 +362,7 @@ assert(replaceLife.pendingScenario.choices.every((choice) => choice.pay != null 
 E.continueScenarioResult(replaceLife);
 const stayJob = E.resolveScenario(savedPath, "stay");
 const promoJob = E.resolveScenario(spentPath, "promote");
-assert(stayJob.result.choice === "stay" && promoJob.result.choice === "promote" && spentPath.job.salary > 3200 && savedPath.job.salary === 3200, "keeping the job and taking the promotion change the later result differently");
+assert(stayJob.result.choice === "stay" && promoJob.result.choice === "promote" && spentPath.job.salary > savedPath.job.salary && savedPath.job.salary >= 3200, "keeping the job and taking the promotion change the later result differently");
 assert(savedPath.timeline.some((row) => row.text.indexOf("Car repair choice") >= 0) && spentPath.timeline.some((row) => row.text.indexOf("Job choice") >= 0), "the timeline records both later scenarios");
 assert(savedPath.timeline[0].text !== spentPath.timeline[0].text, "the two paths record different scenario results");
 const coverLife = E.createLife({ name: "Cover", scenario: "independent", location: "seattle" });
@@ -516,7 +516,7 @@ function liveUntil(life, ready) {
   }
 }
 
-const yearLife = preparedLife("Years", cheaperHome, steadyJob, 0);
+const yearLife = preparedLife("Years", cheaperHome, Object.assign({}, steadyJob, { salary: Math.round((steadyJob.salaryMin + steadyJob.salaryMax) / 2) }), 0);
 yearLife.checking = 8000;
 yearLife.savings = 4000;
 reachCareer(yearLife);
@@ -530,8 +530,13 @@ assert(yearLife.age > 18, "months after the household choice raise the age past 
 liveUntil(yearLife, (life) => life.pendingScenario && life.pendingScenario.id === "rent-buy");
 assert(yearLife.pendingScenario && yearLife.pendingScenario.id === "rent-buy" && yearLife.age >= 22, "a rent versus buy choice appears after the player is past 18");
 assert(yearLife.pendingScenario.description.indexOf("not always better") >= 0, "the rent versus buy choice does not say buying is always better");
-assert(yearLife.pendingScenario.choices.length === 2 && yearLife.pendingScenario.choices.every((choice) => choice.total > 0 && choice.years === 5), "the rent versus buy choice shows a five-year total for each path");
-assert(yearLife.pendingScenario.choices.some((choice) => choice.mortgage > 0), "the buy total includes the mortgage");
+assert(yearLife.pendingScenario.choices.length === 2 && yearLife.pendingScenario.choices.every((choice) => choice.cashSpent > 0 && choice.years === 5 && choice.cashLeft != null && choice.leavesWith != null), "the rent versus buy choice shows cash spent and what each path leaves");
+assert(yearLife.pendingScenario.choices.some((choice) => choice.mortgage > 0 && choice.equity > 0), "the buy path shows home equity, not only cash spent");
+const rentPath = yearLife.pendingScenario.choices.find((choice) => choice.id === "keep-rent");
+const buyPath = yearLife.pendingScenario.choices.find((choice) => choice.id === "buy-home");
+assert(rentPath && rentPath.equity === 0 && rentPath.leavesWith === rentPath.cashLeft, "keeping rent leaves the renter with the cash still held");
+assert(buyPath && Math.abs(buyPath.leavesWith - (buyPath.cashLeft + buyPath.equity)) < 0.02, "buying leaves the player with cash plus home equity");
+assert(buyPath.cashSpent > buyPath.down && buyPath.cashSpent !== buyPath.leavesWith, "the buy cash spent is not treated as the whole result");
 const rentChoice = yearLife.pendingScenario.choices[0].id;
 E.resolveScenario(yearLife, rentChoice);
 E.continueScenarioResult(yearLife);
@@ -541,15 +546,25 @@ assert(yearLife.pendingScenario && yearLife.pendingScenario.id === "retire-plan"
 assert(yearLife.pendingScenario.choices.map((choice) => choice.id).join(",") === "keep-savings,save-more,invest-more", "retirement planning compares current savings, saving more, and investing more");
 assert(yearLife.pendingScenario.choices.every((choice) => choice.monthly != null), "retirement planning shows the monthly cost");
 const savingsBeforePlan = yearLife.savings;
+const costsAtPlan = E.expenseTotal(yearLife);
 yearLife.checking = Math.max(yearLife.checking, 400);
 E.resolveScenario(yearLife, "save-more");
 E.continueScenarioResult(yearLife);
-E.advanceMonth(yearLife);
-assert(yearLife.savings >= savingsBeforePlan + 150 || yearLife.flags.extraSave === 150, "saving more each month moves money into savings");
-const endedAge = yearLife.age;
-const endedSavings = yearLife.savings;
-E.finishLife(yearLife);
-assert(yearLife.report.age === endedAge && yearLife.report.savings === endedSavings, "ending the life reports the real age and savings");
+assert(yearLife.flags.extraSave === 150 && !yearLife.ended, "saving more starts a monthly transfer and the life continues");
+let saveMonths = 0;
+while (!yearLife.ended && saveMonths < 240) {
+  if (yearLife.pendingScenario) {
+    E.resolveScenario(yearLife);
+    E.continueScenarioResult(yearLife);
+  } else if (yearLife.pending) E.resolveEvent(yearLife, 0);
+  else E.advanceMonth(yearLife);
+  saveMonths += 1;
+}
+assert(yearLife.ended && yearLife.age >= 65 && yearLife.report, "after the planning choice the life reaches a retirement ending on its own");
+assert(yearLife.savings >= savingsBeforePlan + 150 * 12, "saving more increases the savings the later months produce");
+assert(yearLife.report.savings === yearLife.savings && yearLife.report.retirement === yearLife.retirement && yearLife.report.cash === yearLife.checking, "the retirement report matches the cash, savings, and retirement savings the choices left");
+assert(E.expenseTotal(yearLife) > costsAtPlan || yearLife.economy.priceLevel > 1, "advancing years lets living costs rise with prices");
+assert(yearLife.report.age === yearLife.age && yearLife.report.age >= 65, "the retirement report uses the age at the retirement ending");
 const workLife = preparedLife("WorkAgain", cheaperHome, steadyJob, 0);
 workLife.flags.scenariosDone = true;
 workLife.job = null;

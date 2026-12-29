@@ -516,7 +516,7 @@ function liveUntil(life, ready) {
   }
 }
 
-const yearLife = preparedLife("Years", cheaperHome, Object.assign({}, steadyJob, { salary: Math.round((steadyJob.salaryMin + steadyJob.salaryMax) / 2) }), 0);
+const yearLife = preparedLife("Years", Object.assign({}, cheaperHome), Object.assign({}, steadyJob), 0);
 yearLife.checking = 8000;
 yearLife.savings = 4000;
 reachCareer(yearLife);
@@ -537,6 +537,7 @@ const buyPath = yearLife.pendingScenario.choices.find((choice) => choice.id === 
 assert(rentPath && rentPath.equity === 0 && rentPath.leavesWith === rentPath.cashLeft, "keeping rent leaves the renter with the cash still held");
 assert(buyPath && Math.abs(buyPath.leavesWith - (buyPath.cashLeft + buyPath.equity)) < 0.02, "buying leaves the player with cash plus home equity");
 assert(buyPath.cashSpent > buyPath.down && buyPath.cashSpent !== buyPath.leavesWith, "the buy cash spent is not treated as the whole result");
+assert(buyPath.interestPaid > buyPath.principalPaid && buyPath.principalPaid > 0, "the buy card shows that early mortgage payments are mostly interest");
 const rentChoice = yearLife.pendingScenario.choices[0].id;
 E.resolveScenario(yearLife, rentChoice);
 E.continueScenarioResult(yearLife);
@@ -545,6 +546,7 @@ liveUntil(yearLife, (life) => life.pendingScenario && life.pendingScenario.id ==
 assert(yearLife.pendingScenario && yearLife.pendingScenario.id === "retire-plan" && yearLife.age >= 60, "a retirement planning choice appears before the end");
 assert(yearLife.pendingScenario.choices.map((choice) => choice.id).join(",") === "keep-savings,save-more,invest-more", "retirement planning compares current savings, saving more, and investing more");
 assert(yearLife.pendingScenario.choices.every((choice) => choice.monthly != null), "retirement planning shows the monthly cost");
+assert(yearLife.pendingScenario.choices.find((choice) => choice.id === "save-more").note.indexOf("ordinary savings") >= 0 && yearLife.pendingScenario.choices.find((choice) => choice.id === "save-more").note.indexOf("retirement savings") >= 0, "save more says the money goes to ordinary savings, not retirement savings");
 const savingsBeforePlan = yearLife.savings;
 const costsAtPlan = E.expenseTotal(yearLife);
 yearLife.checking = Math.max(yearLife.checking, 400);
@@ -565,6 +567,21 @@ assert(yearLife.savings >= savingsBeforePlan + 150 * 12, "saving more increases 
 assert(yearLife.report.savings === yearLife.savings && yearLife.report.retirement === yearLife.retirement && yearLife.report.cash === yearLife.checking, "the retirement report matches the cash, savings, and retirement savings the choices left");
 assert(E.expenseTotal(yearLife) > costsAtPlan || yearLife.economy.priceLevel > 1, "advancing years lets living costs rise with prices");
 assert(yearLife.report.age === yearLife.age && yearLife.report.age >= 65, "the retirement report uses the age at the retirement ending");
+assert(Math.abs(yearLife.report.netWorth - (yearLife.report.cash + yearLife.report.savings + yearLife.report.investments + yearLife.report.homeEquity - yearLife.report.debt)) < 0.02, "report net worth equals cash, savings, investments, and home equity, minus debt");
+assert(yearLife.report.monthlyCostsStart > 0 && yearLife.report.monthlyCosts < 12000 && yearLife.report.monthlyCosts < yearLife.report.monthlyCostsStart * 4, "ending monthly costs stay in a range that can be compared with the starting budget");
+assert(yearLife.report.earlierChoices.some((line) => line.indexOf("ordinary savings") >= 0), "the report says save more went to ordinary savings");
+const priceLife = E.createLife({ name: "Prices", scenario: "career", location: "seattle" });
+const priceStart = priceLife.economy.priceLevel;
+let priceGuard = 0;
+while (priceLife.age < 19 && priceGuard < 40) {
+  if (priceLife.pendingScenario) {
+    E.resolveScenario(priceLife);
+    E.continueScenarioResult(priceLife);
+  } else if (priceLife.pending) E.resolveEvent(priceLife, 0);
+  else E.advanceMonth(priceLife);
+  priceGuard += 1;
+}
+assert(priceLife.age >= 19 && priceLife.economy.priceLevel > priceStart && priceLife.economy.priceLevel < priceStart * 1.12, "a yearly price increase is not applied as a full yearly jump every month");
 const workLife = preparedLife("WorkAgain", cheaperHome, steadyJob, 0);
 workLife.flags.scenariosDone = true;
 workLife.job = null;

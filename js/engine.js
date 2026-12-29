@@ -55,7 +55,7 @@
     const loc = locOf(state);
     const prices = (state.economy && state.economy.priceLevel) || 1;
     const shared = state.flags && state.flags.sharedCosts ? 0.7 : 1;
-    const rent = state.housing ? (state.housing.rent || 0) * prices : 0;
+    const rent = state.housing ? (state.housing.rent || 0) : 0;
     const mortgage = state.housing ? (state.housing.mortgage || 0) : 0;
     const housingOther = state.housing ? ((state.housing.utilities || 0) + (state.housing.insurance || 0) + (state.housing.maintenance || 0) + (state.housing.tax || 0)) * prices : 0;
     const housing = (rent + mortgage + housingOther) * shared;
@@ -473,6 +473,7 @@
     state.vehicles.push({
       id: listing.id, name: listing.year + " " + listing.make + " " + listing.model,
       value: how === "lease" ? 0 : price, condition: listing.condition, mileage: listing.mileage, mpg: listing.mpg,
+      fuelBase: listing.powertrain === "electric" ? 45 : 120,
       fuel: Math.round((listing.powertrain === "electric" ? 45 : 120) * state.economy.fuel),
       insurance: listing.insurance, reliability: listing.reliability, leased: how === "lease",
     });
@@ -837,7 +838,7 @@
     state.economy.rates = clamp(state.economy.rates + event.rates, 0.01, 0.16);
     state.economy.unemployment = clamp(state.economy.unemployment + event.unemployment, 0.02, 0.16);
     state.economy.growth = clamp(state.economy.growth + event.growth, -0.06, 0.08);
-    state.economy.priceLevel = round((state.economy.priceLevel || 1) * (1 + state.economy.inflation / 12));
+    // The yearly price change is applied once a year, not again on each economic event.
     if (event.fuel) state.economy.fuel = clamp(state.economy.fuel + event.fuel, 0.6, 2);
     if (event.housing) state.economy.housing = clamp(state.economy.housing + event.housing, 0.6, 1.8);
     note(state, event.title + ". The economy changed.");
@@ -1085,13 +1086,15 @@
     if (state.pending) return { ok: false, message: "Resolve the current event first.", paused: true };
 
     state.month += 1;
-    if (state.month > 12) { state.month = 1; state.year += 1; state.age += 1; }
+    if (state.month > 12) {
+      state.month = 1;
+      state.year += 1;
+      state.age += 1;
+      applyYearlyPrices(state);
+    }
     state.monthsLived += 1;
     state.credit.months += 1;
-    const priceFactor = 1 + ((state.economy.inflation || 0.025) / 12);
-    state.economy.priceLevel = Math.round(((state.economy.priceLevel || 1) * priceFactor) * 1e6) / 1e6;
-    if (state.job && state.job.salary) state.job.salary = round(state.job.salary * priceFactor);
-    if (state.education && state.education.stipend) state.education.stipend = round(state.education.stipend * priceFactor);
+    if (state.flags.startingMonthlyCosts == null) state.flags.startingMonthlyCosts = expenseTotal(state);
 
     let gross = 0;
     if (state.job) gross += state.job.salary;
@@ -1184,7 +1187,8 @@
       car.condition = clamp(car.condition - 0.4, 20, 100);
       car.value = round(Math.max(600, car.value * 0.992));
       if (car.value > car.mileage) car.value = car.value;
-      car.fuel = Math.round(car.fuel * (0.98 + state.economy.fuel * 0.02));
+      if (car.fuelBase == null) car.fuelBase = car.fuel || 120;
+      car.fuel = Math.round(car.fuelBase * (state.economy.fuel || 1));
     });
     if (state.ownedHome) state.ownedHome.value = round(state.ownedHome.value * (1 + (state.economy.housing - 1) * 0.01 + state.economy.inflation / 24));
 
@@ -1342,7 +1346,7 @@
       earnings: state.lifetime.earnings,
       taxes: state.lifetime.taxes,
       debt: debtTotal(state),
-      netWorth: netWorth(state),
+      netWorth: round(state.checking + state.savings + state.investments.reduce((sum, row) => sum + row.value, 0) + homeEquity(state) - debtTotal(state)),
       homes: state.ownedHome ? 1 : 0,
       vehicles: state.vehicles.length,
       business: !!state.flags.hadBusiness || !!state.business,
@@ -1357,6 +1361,7 @@
       savings: state.savings,
       investments: round(state.investments.reduce((sum, row) => sum + row.value, 0)),
       homeEquity: homeEquity(state),
+      monthlyCostsStart: state.flags.startingMonthlyCosts == null ? expenseTotal(state) : state.flags.startingMonthlyCosts,
       monthlyCosts: expenseTotal(state),
       quality: happiness(state),
       earlierChoices: earlierChoices(state),
@@ -1966,15 +1971,33 @@
     return round((state.checking || 0) + (state.savings || 0) + (state.emergency || 0));
   }
 
-  function mortgageBalanceAfter(principal, annualRate, years, paidMonths) {
+  function applyYearlyPrices(state) {
+    const inflation = state.economy.inflation == null ? 0.025 : state.economy.inflation;
+    state.economy.priceLevel = Math.round(((state.economy.priceLevel || 1) * (1 + inflation)) * 1e6) / 1e6;
+    if (state.job && state.job.salary) state.job.salary = round(state.job.salary * (1 + inflation));
+    if (state.education && state.education.stipend) state.education.stipend = round(state.education.stipend * (1 + inflation));
+    if (state.housing && state.housing.rent) state.housing.rent = Math.round(state.housing.rent * (1 + inflation));
+    state.economy.inflation = clamp(inflation + (0.025 - inflation) * 0.5, 0, 0.06);
+  }
+
+  function mortgagePaidSplit(principal, annualRate, years, paidMonths) {
     const payment = mortgagePayment(principal, annualRate, years);
     const rate = annualRate / 12;
     let balance = principal;
+    let interestPaid = 0;
+    let principalPaid = 0;
     for (let i = 0; i < paidMonths; i += 1) {
       const interest = balance * rate;
+      const towardPrincipal = Math.max(0, Math.min(balance, payment - interest));
+      interestPaid += interest;
+      principalPaid += towardPrincipal;
       balance = Math.max(0, balance + interest - payment);
     }
-    return round(balance);
+    return { balance: round(balance), interestPaid: round(interestPaid), principalPaid: round(principalPaid) };
+  }
+
+  function mortgageBalanceAfter(principal, annualRate, years, paidMonths) {
+    return mortgagePaidSplit(principal, annualRate, years, paidMonths).balance;
   }
 
   function fiveYearCash(state, months, openingSpend, housingNow, housingThen) {
@@ -1991,7 +2014,7 @@
     const prices = (state.economy && state.economy.priceLevel) || 1;
     const shared = state.flags && state.flags.sharedCosts ? 0.7 : 1;
     const housingNow = livingCosts(state).housing;
-    const rentNow = state.housing ? (state.housing.rent || 0) * prices : 0;
+    const rentNow = state.housing ? (state.housing.rent || 0) : 0;
     const rentMonthly = round(rentNow * shared);
     const rentHousing = round((rentNow + ((state.housing && state.housing.utilities) || 0) * prices) * shared);
     const rentSpent = round(rentMonthly * months);
@@ -2020,7 +2043,8 @@
     const buyHousing = offer ? round((offer.payment + (listing.utilities + listing.insurance + listing.maintenance + offer.price * listing.taxRate / 12) * prices) * shared) : housingNow;
     const buySpent = offer ? round(offer.due + ownMonthly * months) : 0;
     const principal = offer ? offer.price - offer.down : 0;
-    const equity = offer ? round(Math.max(0, offer.price - mortgageBalanceAfter(principal, offer.rate, offer.years, months))) : 0;
+    const mortgageSplit = offer ? mortgagePaidSplit(principal, offer.rate, offer.years, months) : { balance: 0, interestPaid: 0, principalPaid: 0 };
+    const equity = offer ? round(Math.max(0, offer.price - mortgageSplit.balance)) : 0;
     const rentLeft = fiveYearCash(state, months, 0, housingNow, housingNow);
     const buyLeft = offer ? fiveYearCash(state, months, offer.due, housingNow, buyHousing) : cashNow;
     return {
@@ -2031,7 +2055,7 @@
       cashNow,
       choices: [
         { id: "keep-rent", label: "Keep renting", monthly: rentMonthly, years, cashSpent: rentSpent, cashLeft: rentLeft, equity: 0, leavesWith: rentLeft, mortgage: 0, note: "Rent is cash spent. After five years the renter still holds the cash that remains, and has no home equity." },
-        { id: "buy-home", label: "Buy a home", monthly: ownMonthly, years, cashSpent: buySpent, cashLeft: buyLeft, equity, leavesWith: round(buyLeft + equity), mortgage: offer ? offer.payment : 0, down: offer ? offer.due : 0, note: "Cash spent includes the down payment, closing costs, and five years of mortgage payments. Home equity is the home value minus the mortgage still owed. Buying is not always better." },
+        { id: "buy-home", label: "Buy a home", monthly: ownMonthly, years, cashSpent: buySpent, cashLeft: buyLeft, equity, leavesWith: round(buyLeft + equity), mortgage: offer ? offer.payment : 0, down: offer ? offer.due : 0, principalPaid: mortgageSplit.principalPaid, interestPaid: mortgageSplit.interestPaid, note: "Most early mortgage payments are interest, so home equity rises by the down payment plus the principal paid, not by the full mortgage payment. Buying is not always better." },
       ],
     };
   }
@@ -2076,7 +2100,7 @@
       description: "Before the end, choose how to handle money each month. Keep the current savings, save more each month, or invest more. Investing can fall. None of these is always the better choice.",
       choices: [
         { id: "keep-savings", label: "Keep the current savings", monthly: 0, note: "No extra monthly amount is set aside." },
-        { id: "save-more", label: "Save more each month", monthly: 150, note: "Each month, $150 moves from checking to savings when the cash is there." },
+        { id: "save-more", label: "Save more each month", monthly: 150, note: "Each month, $150 moves from checking to ordinary savings when the cash is there. It does not go to retirement savings." },
         { id: "invest-more", label: "Invest more", monthly: 150, note: "Each month, $150 goes into a broad fund. The fund can fall." },
       ],
     };
@@ -2089,7 +2113,7 @@
     state.flags.extraSave = picked.id === "save-more" ? 150 : 0;
     state.flags.extraInvest = picked.id === "invest-more" ? 150 : 0;
     const because = [
-      picked.id === "keep-savings" ? "No extra monthly amount was set aside." : picked.label + " sets aside " + money(picked.monthly) + " each month.",
+      picked.id === "keep-savings" ? "No extra monthly amount was set aside." : picked.id === "save-more" ? "Each month, $150 moves from checking to ordinary savings, not to retirement savings." : picked.label + " sets aside " + money(picked.monthly) + " each month.",
       picked.id === "invest-more" ? "A fund can fall. A higher amount invested is not a guaranteed gain." : "The monthly cost is " + money(picked.monthly) + ".",
     ];
     return {
@@ -2177,7 +2201,7 @@
     else if (state.flags.housingYears === "keep-rent") lines.push("Later housing: kept renting.");
     else if (state.flags.housingYears === "keep-home") lines.push("Later housing: kept the home.");
     else if (state.flags.housingYears === "sell-rent") lines.push("Later housing: sold and rented.");
-    if (state.flags.retirePlan === "save-more") lines.push("Retirement planning: saved more each month.");
+    if (state.flags.retirePlan === "save-more") lines.push("Retirement planning: saved more each month in ordinary savings.");
     else if (state.flags.retirePlan === "invest-more") lines.push("Retirement planning: invested more each month.");
     else if (state.flags.retirePlan === "keep-savings") lines.push("Retirement planning: kept the current savings.");
     return lines.slice(0, 8);
@@ -2721,6 +2745,7 @@
     else if (change === "done") {
       state.flags.openingBudget = true;
       state.flags.openingClosed = true;
+      state.flags.startingMonthlyCosts = expenseTotal(state);
       return { ok: true, message: "The budget is set for now. It can still be changed later." };
     } else return { ok: false, message: "That budget change is not available." };
     return { ok: true, message: "The budget numbers changed.", budget: budgetSnapshot(state) };

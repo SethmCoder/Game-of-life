@@ -315,6 +315,7 @@
           facts.push(["Monthly housing cost", E.money(choice.monthly)], ["Cash spent over 5 years", E.money(choice.cashSpent)], ["Cash left after 5 years", E.money(choice.cashLeft)], ["Home equity after 5 years", E.money(choice.equity)], ["Leaves the player with", E.money(choice.leavesWith)]);
           if (choice.mortgage) facts.push(["Mortgage", E.money(choice.mortgage) + " a month"]);
           if (choice.down) facts.push(["Down payment and closing", E.money(choice.down)]);
+          if (choice.principalPaid != null) facts.push(["Mortgage principal paid in 5 years", E.money(choice.principalPaid)], ["Mortgage interest paid in 5 years", E.money(choice.interestPaid)]);
         } else if (scenario.id === "retire-plan") {
           facts.length = 0;
           const art = UI.el("<div class='choice-art'></div>");
@@ -370,10 +371,18 @@
       viewEl.appendChild(UI.el("<h2>" + (state.flags.scenariosDone ? "The next years" : "The first choices are in place") + "</h2>"));
       viewEl.appendChild(UI.el("<p class='muted'>" + (state.flags.scenariosDone ? "Live the next months. The age rises, costs can rise with prices, and later choices appear as years go by." : "The next step is to live a month. A repair choice or a job choice can follow.") + "</p>"));
       const pair = UI.el("<div class='pair'></div>");
+      const monthlyPay = E.takeHome(state, (state.job ? state.job.salary : 0) + (state.education && state.education.stipend ? state.education.stipend : 0)).net;
+      const monthlyCosts = E.expenseTotal(state);
       [["Live the next month", 1, "One month passes. A later choice can appear."], ["Live the next year", 12, "Twelve months pass, unless a choice or event stops the calendar."]].forEach((row) => {
-        const card = UI.el("<article class='choice-card'><h3></h3><p class='muted'></p></article>");
+        const card = UI.el("<article class='choice-card'><h3></h3><p class='muted'></p><dl></dl></article>");
         card.querySelector("h3").textContent = row[0];
         card.querySelector(".muted").textContent = row[2];
+        [["Current cash", E.money(state.checking + state.savings + state.emergency)], ["Monthly pay", E.money(monthlyPay)], ["Monthly costs", E.money(monthlyCosts)]].forEach((fact) => {
+          const line = UI.el("<div><dt></dt><dd></dd></div>");
+          line.querySelector("dt").textContent = fact[0];
+          line.querySelector("dd").textContent = fact[1];
+          card.querySelector("dl").appendChild(line);
+        });
         card.appendChild(UI.button("Choose " + row[0], () => advance(row[1])));
         pair.appendChild(card);
       });
@@ -850,6 +859,7 @@
       strip.appendChild(item);
     });
     viewEl.appendChild(strip);
+    viewEl.appendChild(UI.el("<p>Monthly costs at the start of adult life: " + E.money(report.monthlyCostsStart || 0) + ". Monthly costs at the ending: " + E.money(report.monthlyCosts || 0) + ".</p>"));
     viewEl.appendChild(UI.el("<p>Quality of life " + report.quality + ". This is not a money score.</p>"));
     viewEl.appendChild(UI.el("<h2>Earlier choices</h2>"));
     (report.earlierChoices || []).forEach((line) => viewEl.appendChild(UI.el("<p>" + line + "</p>")));
